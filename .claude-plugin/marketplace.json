@@ -1,0 +1,8 @@
+{
+  "name": "book-translation",
+  "description": "외국어 학술서를 우리말로 옮기는 Claude 스킬",
+  "owner": { "name": "book-translation-pipeline" },
+  "plugins": [
+    { "name": "book-translation-pipeline", "source": "./", "description": "외국어 학술서 한 권을 우리말로 옮겨 PDF로 묶는 절차" }
+  ]
+}

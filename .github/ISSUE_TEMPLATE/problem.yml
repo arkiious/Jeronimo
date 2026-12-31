@@ -1,0 +1,10 @@
+name: 설치하거나 쓰다가 막혔습니다
+description: 어디까지 했고 무엇이 나왔는지 적어 주세요.
+body:
+  - type: textarea
+    id: what
+    attributes: { label: 무엇을 하다가 막혔나요 }
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes: { label: 쓰는 앱과 요금제, placeholder: "웹, 데스크톱 앱, Claude Code / 프로" }

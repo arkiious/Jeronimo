@@ -1,0 +1,22 @@
+name: 번역이 틀렸거나 걸립니다
+description: 문제가 된 구절만 짧게 옮겨 주세요.
+body:
+  - type: input
+    id: book
+    attributes: { label: 책과 쪽, placeholder: "저자, 책 제목, 87쪽" }
+    validations: { required: true }
+  - type: textarea
+    id: source
+    attributes: { label: 원문 구절 }
+    validations: { required: true }
+  - type: textarea
+    id: translation
+    attributes: { label: 나온 번역 }
+    validations: { required: true }
+  - type: textarea
+    id: problem
+    attributes: { label: 무엇이 틀렸거나 걸리나요, description: 아시면 바른 번역도 적어 주세요. }
+    validations: { required: true }
+  - type: input
+    id: edition
+    attributes: { label: 파이프라인의 판, placeholder: "2026-12-31.14" }
