@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""누락과 형식(check), 교정할 만한 곳(proof), 성서 인용 목록(bible), 핵심어의 용례(uses), 고침 대조(compare), 번역어의 일관성(consistency), 출간 판정의 표본(sample), 두 검수 견주기(duel), 확인하지 않은 것(unsure), 원문과 번역을 나란히 놓은 조각(side).
+"""누락과 형식(check), 교정할 만한 곳(proof), 성서 인용 목록(bible), 핵심어의 용례(uses), 고침 대조(compare), 번역어의 일관성(consistency), 출간 판정의 표본(sample), 두 검수 견주기(duel), 확인하지 않은 것(unsure), 원문과 번역을 나란히 놓은 조각(side), 통독의 길잡이(hints).
 이 파일을 바로 돌리지 않고 `python3 tool.py proof`처럼 부른다."""
 import difflib
 import json
@@ -394,6 +394,90 @@ def cmd_side(a):
 
 # ───────── 두 검수 견주기 ─────────
 SIDES = ("갑", "을")
+
+
+# ───────── 통독의 길잡이 ─────────
+def paging():
+    """원서의 쪽을 책에 나오는 차례로 늘어놓은 것과, 단위마다 그 안에서 시작하는 쪽의 자리들, 쪽 가운데서 시작하는 단위면 앞 단위의 마지막 쪽까지 넣은 자리들"""
+    order, own, span = [], {}, {}
+    for u in source_units():
+        labs, i = [p for p, _ in pages(source(u)["text"])], len(order)
+        order += [p for p in labs if p]
+        own[u] = set(range(i, len(order)))
+        span[u] = own[u] | ({i - 1} if i and not labs[0] else set())
+    return order, own, span
+
+
+def seats(text, order):
+    """‘15–27, 203’처럼 적은 쪽 → (책 안의 자리들, 원서에 없는 쪽). 쪽 번호가 책에서 되풀이되면 모두 짚는다."""
+    at, got, lost = {}, set(), []
+    for i, p in enumerate(order):
+        at.setdefault(p, []).append(i)
+    for x in filter(None, (y.strip() for y in text.replace("쪽", "").split(","))):
+        R, m = [(i, i) for i in at.get(x, [])], re.fullmatch(r"(.+?)\s*[–—~-]\s*(.+)", x)
+        if not R and m:          # 앞 단위의 마지막 쪽 표시를 되풀이한 단위는 뒤의 것에서 시작한다
+            R = [(i, j) for i in at.get(m[1], []) if order[i + 1:i + 2] != [m[1]] for j in [next((k for k in at.get(m[2], []) if k >= i), None)] if j is not None]
+        lost += [] if R else [x]
+        for i, j in R:
+            got.update(range(i, j + 1))
+    return got, lost
+
+
+def guides():
+    """작업/의 통독 기록 → 길잡이 [(쪽, 글)], 장을 넘어 이어지는 것 [(쪽, 줄)], 그 절에서 쪽을 적지 않은 줄, 책 전체의 것을 적었는가"""
+    G, L, odd, N = [], [], [], names(WORK)
+    for f in sorted(n for n in N if re.fullmatch(r"통독(_\d+)?\.md", n)):
+        for b in re.split(r"^(?=###? )", read(N[f]), flags=re.M):
+            h, _, body = b.partition("\n")
+            m = re.fullmatch(r"### (.+?)\s*쪽?\s*", h)
+            if m:
+                G.append((m[1], body.strip()))
+            elif h.startswith("## 장을 넘어"):
+                for l in filter(None, (x.strip() for x in body.split("\n"))):
+                    m = re.match(r"[-*] (.+?)\s*쪽\s*\|", l)
+                    L += [(m[1], l)] if m else []
+                    odd += [] if m or l.strip("-* .") == "없음" else [l]
+    return G, L, odd, "통독.md" in N
+
+
+def cmd_hints(a):
+    """단위를 적으면 그 단위에 걸린 길잡이만 보인다(번역자). 적지 않으면 어디까지 읽었고 무엇이 빠졌는지 짚는다(통독하는 사람)."""
+    order, own, span = paging()
+    G, L, odd, whole = guides()
+    R = [(p, seats(p, order), b) for p, b in G]
+    if a.unit:
+        if a.unit not in own:
+            sys.exit(f"원문/{a.unit}.txt가 없다.")
+        pick = lambda mine: [(p, b) for p, (s, _), b in R if p == a.unit or s & mine]          # 단위를 다시 나누었을 수 있으니 이름이 아니라 쪽으로 찾는다
+        S, X = pick(own[a.unit]) or pick(span[a.unit]), [l for p, l in L if seats(p, order)[0] & span[a.unit]]
+        if not S and not X:
+            return print("이 단위의 길잡이가 없다." if G else "통독 기록이 없다. 통독하지 않고 시작한 책이면 그냥 옮긴다.")
+        print("책을 미리 다 읽은 사람이 적은 것이다. 원문과 부딪치면 원문을 따르고 ‘흔들린 곳’에 적는다.")
+        for p, b in S:
+            print(f"[{p}{'' if p in own else '쪽'}]\n{b}")
+        return print("[장을 넘어 이어지는 것]\n" + "\n".join(X) if X else "", end="\n" if X else "")
+    cover, done, left = set().union(*(s for _, (s, _), _ in R)), set(originals()), []
+    size = lambda u: f"{order[min(own[u])]}–{order[max(own[u])]}쪽".replace(f"{order[min(own[u])]}–{order[min(own[u])]}쪽", f"{order[min(own[u])]}쪽") if own[u] else "쪽이 없다. 제목을 ### " + u + "로 적는다"
+    for n, name, us in chapters():
+        gone = [u for u in us if u not in {p for p, _ in G} and len(own[u] - cover) * 2 >= max(1, len(own[u]))]
+        now_ = [u for u in gone if u not in done]
+        left += now_
+        print(f"작업/통독_{n:02d}.md | {name} | 길잡이 {len(us) - len(gone)}/{len(us)}" + (" | 아직: " + " ".join(f"{u}({size(u)})" for u in now_) if now_ else "") + (f" | 이미 옮겨서 뺀 것 {len(gone) - len(now_)}" if len(gone) > len(now_) else ""))
+    print(f"다음에 읽을 것: {left[0]}. 괄호 안의 쪽을 길잡이의 제목으로 쓴다(### {size(left[0])})." if left and own[left[0]] else f"다음에 읽을 것: {left[0]}." if left
+          else "빠진 단위가 없다." + ("" if whole else " 작업/통독.md를 쓴다."))
+    for p, (_, lost), b in R:
+        if lost and p not in own:
+            print(f"- 원서에 없는 쪽을 적었다: ### {p}쪽")
+        if len(b) > 1200:
+            print(f"- 길다({len(b):,}자). 다섯 줄 안팎으로 줄인다: ### {p}쪽")
+        for l in b.split("\n"):
+            if re.match(r"\s*[-*]\s*배경", l) and not re.search(r"본 곳|짐작", l):
+                print(f"- 본 곳도 (짐작)도 적지 않은 배경: ### {p}쪽 {l.strip()[:80]}")
+    for p, l in L:
+        if seats(p, order)[1]:
+            print(f"- 원서에 없는 쪽을 적었다: {l[:80]}")
+    for l in odd:
+        print(f"- 쪽을 적지 않아 번역자에게 보일 수 없는 줄: {l[:80]}")
 
 
 def sentence(t, at):

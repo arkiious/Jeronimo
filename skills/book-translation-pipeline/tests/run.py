@@ -102,6 +102,109 @@ def hurt(out, good):
     return True if good else "나온 것: " + " / ".join(l for l in out.strip().split("\n") if l)[:200]
 
 
+# ───────── 통독 ─────────
+def toured(s, done=5):
+    """다섯 단위에 길잡이를 단 책"""
+    b = five(s, done)
+    for n, L in ((1, (("1–2", "첫째"), ("3–4", "둘째"))), (2, (("5–6", "셋째"),)), (3, (("7–8", "넷째"),)), (4, (("9–10", "다섯째"),))):
+        b.write(f"작업/통독_{n:02d}.md", "".join(f"### {p}쪽\n- 하는 일: {w} 대목이다.\n- 배경: 앞선 논쟁을 겨눈다 (본 곳: 백과사전)\n" for p, w in L))
+    b.write("작업/통독.md", "## 책의 흐름\n- 1장: 구별을 세운다.\n\n## 장을 넘어 이어지는 것\n- 2, 9쪽 | debate: 9쪽에서 뜻을 좁힌다.\n\n## 원서검토와 다른 것\n없음\n")
+    return b
+
+
+@case("통독: 번역자에게 제 단위의 길잡이만 보이고, 장을 넘어 이어지는 것은 걸린 쪽마다 보인다")
+def _(s):
+    b = toured(s)
+    x, y = b.run("tool.py before u05"), b.run("tool.py before u02")
+    return hurt(x + y, "다섯째 대목" in x and "넷째" not in x and "뜻을 좁힌다" in x and "둘째 대목" in y and "첫째" not in y and "셋째" not in y and "뜻을 좁힌다" not in y and "구별을 세운다" not in x)
+
+
+@case("통독: 시험 번역 뒤에 단위를 다시 나누어도 길잡이를 쪽으로 찾아 잇는다")
+def _(s):
+    b = toured(s, 3)
+    t = b.read("원문/u05.txt")
+    b.write("원문/u04.txt", b.read("원문/u04.txt").split("[p. 8]")[0])          # 7쪽 | 8–9쪽 | 10쪽
+    b.write("원문/u05.txt", "# u05 | 4장\n[원문]\n[p. 8]\n\n" + para(3, 5)[0] + "\n\n" + t[t.index("[p. 9]"):].split("[p. 10]")[0])
+    b.write("원문/u06.txt", "# u06 | 4장\n[원문]\n[p. 10]" + t.split("[p. 10]")[1])
+    b.run("tool.py init --title 시험 --author 지은이 --source 서지")
+    x, y = b.run("tool.py hints u05"), b.run("tool.py hints u06")
+    return hurt(x + y, "넷째 대목" in x and "다섯째 대목" in x and "뜻을 좁힌다" in x and "다섯째 대목" in y and "넷째" not in y)
+
+
+@case("통독: 쪽 가운데서 갈린 단위, 되풀이된 쪽 표시, 로마 숫자 쪽에서도 옆 단위의 길잡이가 섞이지 않는다")
+def _(s):
+    P = [para(2, i)[0] for i in range(6)]
+    b = Book(s, [(f"[p. ix]\n\n{P[0]}\n\n[p. x]\n\n{P[1]}", None), (f"{P[2]}\n\n[p. xi]\n\n{P[3]}", None), (f"[p. xi]\n\n{P[4]}\n\n[p. 1]\n\n{P[5]}", None)], ["서문", "서문", "1장"])
+    b.write("작업/통독_01.md", "### ix–x쪽\n- 하는 일: 첫째 대목이다.\n### xi쪽\n- 하는 일: 둘째 대목이다.\n")
+    b.write("작업/통독_02.md", "### xi–1쪽\n- 하는 일: 셋째 대목이다.\n")
+    b.write("작업/통독.md", "## 장을 넘어 이어지는 것\n- x쪽 | 이 말은 뒤에서 바뀐다.\n")
+    x, y, z, out = (b.run("tool.py hints " + u) for u in ("u01", "u02", "u03", ""))
+    return hurt(x + y + z + out, "첫째" in x and "둘째" not in x and "바뀐다" in x and "둘째" in y and "첫째" not in y and "셋째" not in y and "바뀐다" in y
+                and "셋째" in z and "첫째" not in z and "바뀐다" not in z and "빠진 단위가 없다" in out)
+
+
+@case("통독: 어디까지 읽었는지와 적을 파일을 보이고, 본 곳이 없는 배경, 원서에 없는 쪽, 쪽이 없는 줄을 짚는다")
+def _(s):
+    b = five(s, 0)
+    new = b.run("tool.py hints")
+    b.write("작업/통독_01.md", "### 1–2쪽\n- 하는 일: 첫째 대목이다.\n- 배경: 어느 논쟁을 겨눈 듯하다.\n### 3–40쪽\n- 하는 일: 둘째 대목이다.\n")
+    half = b.run("tool.py hints")
+    b.write("작업/통독.md", "## 장을 넘어 이어지는 것\n- debate는 뒤에서 뜻이 바뀐다.\n")
+    odd = b.run("tool.py hints")
+    for f in ("통독.md", "통독_01.md"):
+        os.remove(os.path.join(b.dir, "작업", f))
+    full = toured(s, 0).run("tool.py hints")
+    return hurt(new + half + odd + full, "작업/통독_02.md" in new and "u03(5–6쪽)" in new and "0/2" in new and "1/2" in half and "u02(3–4쪽)" in half and "3–40" in half and "본 곳" in half and "겨눈 듯하다" in half
+                and "debate는" in odd and "빠진 단위가 없다" in full and "본 곳" not in full.split("빠진 단위가 없다")[1])
+
+
+@case("통독: 다 읽었는데 책 전체에 걸친 것을 적지 않았으면 적으라고 한다")
+def _(s):
+    b = toured(s, 0)
+    os.remove(os.path.join(b.dir, "작업/통독.md"))
+    out = b.run("tool.py hints")
+    return hurt(out, "작업/통독.md를 쓴다" in out)
+
+
+@case("통독: 번역 회차는 그 장의 길잡이만 받고, 받은 것만으로 길잡이가 보인다")
+def _(s):
+    far, todo = away(toured(s, 4))
+    get = re.search(r"^받을 것: (.*)$", todo, re.M).group(1)
+    out = far.run("tool.py before u05")
+    return hurt(get[-200:] + out, "통독.md" in get and "통독_04.md" in get and "통독_01.md" not in get and "다섯째 대목" in out and "뜻을 좁힌다" in out)
+
+
+@case("통독: 통독하지 않고 시작한 옛 책도 그대로 돈다")
+def _(s):
+    b = five(s, 4)
+    out, todo = b.run("tool.py before u05"), b.run("tool.py todo")
+    return hurt(out + todo, not b.code and "Traceback" not in out and "통독 기록이 없다" in out and "논증" in out and "할 일: 번역 | u05" in todo)
+
+
+@case("통독: 길잡이는 번역자만 본다. 검수자의 조각과 지시문에는 나오지 않는다")
+def _(s):
+    b = toured(s)
+    b.run("tool.py side u05")
+    t = "".join(b.read("나란히/" + f) for f in os.listdir(os.path.join(b.dir, "나란히")))
+    run, edit = b.read("실행_지시문.md"), b.read("절차_편집.md")
+    who = lambda a, z: run[run.index(a):run.index(z)] if z else run[run.index(a):]
+    return hurt(t[:200], "다섯째 대목" not in t and "길잡이" in who("### 번역자", "### 검수자") and "길잡이" not in who("### 검수자", "") and "길잡이" not in edit)
+
+
+@case("통독: 노력 단계가 정해져 있고, 준비 절차의 번호를 다른 글이 맞게 가리킨다")
+def _(s):
+    r = lambda f: open(os.path.join(s, f), encoding="utf-8").read()
+    t = r("references/setup.md")
+    H = {m[2]: int(m[1]) for m in re.finditer(r"^## (\d+)\. (.+)$", t, re.M)}
+    if "통독" not in H:
+        return "준비 절차에 통독이 없다"
+    a, b, c = H["통독"], H["번역어 조사"], H["올리기"]
+    good = (H["원문 만들기"] < a < H["번역지침과 용어집"] < b and '"통독": "max"' in r("assets/environment.md") and "환경.md의 ‘통독’" in t
+            and f"setup.md` 1–{b}" in r("SKILL.md") and f"setup.md` {c}–{H['예약']}" in r("SKILL.md") and re.search(rf"`setup\.md`의 1–{b}[을를]", r("references/estimate.md")) and f"`setup.md`의 {c}–{H['예약']}로" in r("references/estimate.md")
+            and f"차례는 1–{b}," in t and f"({b}의 2)" in t and f"{H['예약']}은 하지 않는다" in t and f"{b}에서 이 저자의 뜻으로" in t and f"{c}에서 올리기 전까지는" in t)
+    return hurt(str(H), bool(good))
+
+
 # ───────── 용례 ─────────
 @case("용례: 옮기기 전에 핵심어가 쓰인 문단을 책 전체에서 모으고, 두 말이 함께 나오는 문단을 먼저 보인다")
 def _(s):
@@ -554,6 +657,31 @@ def _(s):
     far.write("작업/u05.md", unit([para(4, 4), para(3, 6)], 9)[1] + "\n")
     bad = runs(far, "estimate.py turn --index 1", "tool.py terms u05", "tool.py repeats u05", "tool.py check u05", "tool.py flags u05")
     return hurt(" / ".join(bad) or todo, "할 일: 번역" in todo and not bad)
+
+
+@case("회차: 번역자가 읽으라고 한 작업/의 글을 todo가 모두 받으라고 한다. 원서검토가 없는 책도 돈다")
+def _(s):
+    run = open(os.path.join(s, "assets/run.md"), encoding="utf-8").read()
+    want = [f for f in re.findall(r"작업/([^\s/<>(),]+\.md)", re.search(r"^읽는 차례: .*$", run, re.M).group(0))]
+    b = five(s, 4)
+    none = away(b)[1]                          # 원서검토도 브리핑도 없는 책
+    for f in ("원서검토.md", "브리핑.md"):
+        b.write("작업/" + f, f + "\n")
+    todo = away(b)[1]
+    get = re.search(r"^받을 것: (.*)$", todo, re.M).group(1)
+    return hurt(f"{want} / {get[-160:]}", "원서검토.md" in want and all(f in get for f in want) and "할 일: 번역" in none and "원서검토" not in none)
+
+
+@case("노력 단계: 지시문이 이름으로 부르는 일은 환경.md에 값이 있고, 심판은 검수보다 낮지 않다")
+def _(s):
+    r = lambda f: open(os.path.join(s, f), encoding="utf-8").read()
+    E = json.loads(re.search(r"^```json\n(.*?)^```", r("assets/environment.md"), re.M | re.S).group(1))["노력 단계"]
+    L = ["low", "medium", "high", "xhigh", "max"]
+    call = {(f, k) for d in ("assets", "references") for f in sorted(os.listdir(os.path.join(s, d))) for k in re.findall(r"노력 단계[는은] (?:모두 )?(?:환경\.md의 )?‘([^’]+)’", r(f"{d}/{f}"))}
+    bad = [f"{f}가 부르는 ‘{k}’가 없다" for f, k in sorted(call) if k not in E] + ([] if len(call) > 6 else ["지시문에서 부르는 이름을 찾지 못했다"])
+    bad += [k for k, v in E.items() if v not in L] + ([] if L.index(E["심판"]) >= L.index(E["검수"]) else ["심판이 검수보다 낮다"])
+    bad += [] if "번역" not in E or "넷만 ‘번역’" in r("assets/settle.md") else ["결산의 시험이 번역자와 다른 단계다"]
+    return True if not bad else ", ".join(bad)
 
 
 @case("회차: 덜 받은 파일이 있으면 todo를 다시 돌렸을 때 알려 준다")
@@ -1040,7 +1168,7 @@ def _(s):
 def _(s):
     b = Book(s, [("[p. 1]\n\nA.", None)])
     z = b.run("tool.py todo")                  # 사용자가 정한 값
-    if not all(x in z for x in ("기본 xhigh", "원서 검토 max", "번역어 조사 max", "심판 max", "검수 xhigh", "편집 2교 max", "출간 판정 max", "합본 high", "결산 xhigh")):
+    if not all(x in z for x in ("기본 high", "원서 검토 max", "통독 max", "번역어 조사 max", "심판 xhigh", "번역 high", "검수 xhigh", "편집 2교 max", "원문 확인 xhigh", "출간 판정 max", "합본 medium", "결산 xhigh")):
         return "정한 값과 다르다: " + z
     b.write("환경.md", b.read("환경.md").replace('"검수": "xhigh"', '"검수": ["xhigh", "max"]'))
     a = b.run("tool.py todo")

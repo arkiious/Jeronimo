@@ -1,7 +1,7 @@
 {
   "name": "book-translation-pipeline",
   "description": "외국어 학술서 한 권을 우리말로 옮겨 PDF로 묶는 절차. 번역, 검수, 편집, 교열, 교정, 출간 판정을 서로 다른 에이전트가 맡습니다.",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "author": { "name": "book-translation-pipeline" },
   "license": "MIT",
   "keywords": ["translation", "korean", "humanities", "book"]

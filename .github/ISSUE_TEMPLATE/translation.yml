@@ -19,4 +19,4 @@ body:
     validations: { required: true }
   - type: input
     id: edition
-    attributes: { label: 파이프라인의 판, placeholder: "2027-01-01.15" }
+    attributes: { label: 파이프라인의 판, placeholder: "2027-01-01.16" }

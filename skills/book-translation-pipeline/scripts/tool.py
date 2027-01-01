@@ -12,8 +12,9 @@
   ref       <파일> …             커넥터로 올릴 때 글 대신 적을 파일 참조
 매 회차
   todo      [목록.json …] [--units 2]   이번에 할 일과 받을 파일. 목록을 주지 않으면 이 폴더를 본다. --units는 estimate.py turn이 낸 수다
-  before    u03                  옮기기 전에 볼 것: terms, repeats, kinds를 한 번에
+  before    u03                  옮기기 전에 볼 것: hints, terms, repeats, kinds를 한 번에
   after     u03                  다 옮긴 뒤에 볼 것: flags와 check를 한 번에
+  hints     [u03]                통독의 길잡이. 단위를 적으면 그 단위의 것만, 적지 않으면 어디까지 읽었고 무엇이 빠졌는지
   terms     u03                  이번 단위에 나오는 번역어, 이름, 저작
   repeats   [u03]                같은 원문이 되풀이되는 곳과, 이미 옮긴 우리말
   check     [u03]                누락, 형식, 숫자, 주, 역주 점검. 단위를 적지 않으면 책 전체를 보고, 고침이 쌓이며 빠진 것을 짚는다
@@ -369,7 +370,7 @@ COPY = {"assets/guidelines.md": "번역지침.md", "assets/run.md": "실행_지�
         **{f"scripts/{f}.py": f"{f}.py" for f in ("tool", "proof", "round", "estimate", "figures", "front", "typeset", "fonts", "ocr", "settle", "share", "drive")}}
 
 
-EDITION = "2027-01-01.15"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
+EDITION = "2027-01-01.16"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
 
 
 def cmd_start(a):
@@ -652,7 +653,7 @@ def cmd_todo(a):
                 print("이어서 할 부분 파일: 작업/부분/", " ".join(p))
                 half.extend(p)
             i = U.index(left[0])
-            return files(U[max(0, i - 1):i], ["브리핑.md"], left[:a.units])
+            return files(U[max(0, i - 1):i], ["브리핑.md", "원서검토.md", "통독.md"] + [f"통독_{n:02d}.md" for n, _, us in C if set(us) & set(left[:a.units])], left[:a.units])
         L = want("교열", last)
         if L:
             p = f"교열제안_{L[0][0]:02d}.json"
@@ -789,6 +790,9 @@ def cmd_repeats(a, N=11):
 # ───────── 옮긴 뒤: check / flags / fixes ─────────
 def cmd_before(a):
     """옮기기 전에 볼 것을 한 번에 보인다. 명령을 따로 부르면 그때마다 지금까지의 대화를 모두 다시 읽는다."""
+    print("── 이 단위의 길잡이")
+    beside(argparse.Namespace(cmd="hints", unit=a.unit))
+    print("\n── 번역어")
     cmd_terms(a)
     print("\n── 앞에서 이미 옮긴 구절")
     cmd_repeats(a)
@@ -979,7 +983,7 @@ def cmd_chapter(a):
 
 
 def beside(a):
-    """proof, bible, uses, check, compare, consistency, sample, duel, unsure, side는 옆의 proof.py에 있다. 한 파일이 64KB를 넘으면 커넥터로 올릴 수 없어 나누어 두었다."""
+    """proof, bible, uses, check, compare, consistency, sample, duel, unsure, side, hints는 옆의 proof.py에 있다. 한 파일이 64KB를 넘으면 커넥터로 올릴 수 없어 나누어 두었다."""
     sys.dont_write_bytecode = True
     s = importlib.util.spec_from_file_location("proof", os.path.join(HERE, "proof.py"))
     m = importlib.util.module_from_spec(s)
@@ -987,7 +991,7 @@ def beside(a):
     m.run(globals(), a)
 
 
-cmd_proof = cmd_bible = cmd_uses = cmd_check = cmd_compare = cmd_consistency = cmd_sample = cmd_duel = cmd_unsure = cmd_side = cmd_planted = beside
+cmd_proof = cmd_bible = cmd_uses = cmd_check = cmd_compare = cmd_consistency = cmd_sample = cmd_duel = cmd_unsure = cmd_side = cmd_planted = cmd_hints = beside
 
 
 def main():
@@ -1018,7 +1022,7 @@ def main():
     x.add_argument("--units", type=int, default=4, help="이번 회차에 옮길 단위 수")
     for k in ("terms", "flags", "before", "after"):
         q.add_parser(k).add_argument("unit")
-    for k in ("repeats", "check"):
+    for k in ("repeats", "check", "hints"):
         q.add_parser(k).add_argument("unit", nargs="?")
     x = q.add_parser("fixes")
     x.add_argument("files", nargs="+")
