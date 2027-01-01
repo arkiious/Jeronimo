@@ -30,7 +30,7 @@
   compare   <고침.json> … [--terms] 고칠 자리를 원문 문단과 나란히. 한 문단의 고침은 묶어서 보인다. --terms는 용어집의 번역어도 보인다
   consistency [u03 …]            번역어가 흔들린 후보. 단위를 적으면 그 단위에 걸린 것만
   proof                          맞춤법, 띄어쓰기, 이름, 제목에서 고칠 만한 곳
-  sample    [--chars 50000]      출간 판정에 쓸 표본. 골라 준 쪽(--add u05:87)에 무작위로 뽑은 쪽을 더한다. --plant 8은 고친 잘못을 표본에만 되돌려 심는다
+  sample    [--chars 50000]      출간 판정에 쓸 표본. 골라 준 쪽(--add u05:87)에 무작위로 뽑은 쪽을 더한다. 검수자에게는 그 차수만 담은 표본_1.md를 준다. --plant 8은 고친 잘못을 표본에만 되돌려 심는다
   unsure    [u03 …]              요약의 ‘확인하지 않은 것’에 번호를 붙여, 아직 찾아보지 않은 것을 보인다
   bible                          원문의 성서 인용을 장마다 모은 목록
 
@@ -370,7 +370,7 @@ COPY = {"assets/guidelines.md": "번역지침.md", "assets/run.md": "실행_지�
         **{f"scripts/{f}.py": f"{f}.py" for f in ("tool", "proof", "round", "estimate", "figures", "front", "typeset", "fonts", "ocr", "settle", "share", "drive")}}
 
 
-EDITION = "2027-01-01.16"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
+EDITION = "2027-01-02.18"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
 
 
 def cmd_start(a):

@@ -675,12 +675,14 @@ def cmd_sample(a):
                  + (f"\n⟨마지막 문장은 다음 쪽으로 이어진다: {more[u][p]}⟩" if p in more[u] else "") + f"\n\n[번역]\n{planted(dict(pages(U[u]))[p], u, p).strip()}")
     top = "쪽마다 원문과 번역을 나란히 두었다. ⟨ ⟩는 쪽을 넘는 문장을 이어 보이려고 붙인 말이고 책에는 없다.\n\n"
     write(a.out, (read(a.out).rstrip("\n") + "\n\n" if old else top) + "\n\n".join(L) + "\n")
-    print(f"{a.out}: 원문 {size(pick)}")
+    mine = "{0}_{2}{1}".format(*os.path.splitext(a.out), a.seed)          # 앞 차수의 표본에는 그때 심은 잘못이 남아 있다. 검수자가 그것까지 찾으면 책에 없는 잘못으로 떨어진다
+    write(mine, top + "\n\n".join(L) + "\n")
+    print(f"{a.out}: 원문 {size(pick)}. 검수자에게는 이번에 뽑은 것만 담은 {mine}를 준다")
     for k, z in (("골라 준 것", given), ("장마다 넣은 것", chosen), ("무작위로 뽑은 것", [x for x in pick if x not in given + chosen + home])):
         print(f"- {k} {size(z)}" + (": " + " ".join(":".join(x) for x in z) if z else ""))
     if a.plant:
         write(KEY, json.dumps([it for it in json.loads(read(KEY) if os.path.exists(KEY) else "[]") if it["차수"] != a.seed] + seeds, ensure_ascii=False, indent=1) + "\n")
-        print(f"- 심은 잘못 {len(seeds)}곳({len(home)}쪽 {size(home).split()[1]}): 이 책에서 고친 잘못을 고치기 전으로 되돌려 {a.out}에만 넣었다. 원고는 그대로다. 정답은 {KEY}에 있다. 검수자에게 잘못을 심었다는 것도, 이 파일도 알리지 않는다"
+        print(f"- 심은 잘못 {len(seeds)}곳({len(home)}쪽 {size(home).split()[1]}): 이 책에서 고친 잘못을 고치기 전으로 되돌려 표본에만 넣었다. 원고는 그대로다. 정답은 {KEY}에 있다. 검수자에게 잘못을 심었다는 것도, 이 파일도 알리지 않는다"
               + (f". 되돌릴 수 있는 고침이 모자라 {a.plant}곳을 다 심지 못했다" if len(seeds) < a.plant else ""))
     print("어느 쪽을 왜 넣었는지는 검수자에게 알리지 않는다.")
 

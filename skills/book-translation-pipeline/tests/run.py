@@ -1786,6 +1786,110 @@ def _(s):
     return hurt(miss + ok, code == 1 and f"빠짐: {no}" in miss and b.code == 0 and f"있음: {no}" in ok)
 
 
+@case("합본: 주 번호가 쪽마다 1부터 다시 시작해도, 한 단위 안의 주가 모두 제 쪽에 실린다")
+def _(s):
+    lib("weasyprint", "pymupdf", "lxml")
+    import pymupdf
+    src, ko, say = [], [], "가나다라마바사아자차카타파하거너더러머버"
+    for p in range(1, 21):
+        a, k = para(3, p)
+        src.append(f"[p. {p}]\n\n{a}¹ {a}²\n\n[^1]: Note.\n[^2]: Note.")
+        ko.append(f"[p. {p}]\n\n{k}¹ {k}²\n\n[^1]: 첫주{say[p - 1]}표시다.\n[^2]: 둘주{say[p - 1]}표시다.")
+    b = Book(s, [("# One\n\n" + "\n\n".join(src), "# 첫째 장 (One)\n\n" + "\n\n".join(ko))])
+    chk, out = b.run("tool.py check u01"), b.run("typeset.py 합본.pdf --names 아무개")
+    if b.code:
+        return out[-200:]
+    t = re.sub(r"\s", "", "".join(q.get_text() for q in pymupdf.open(os.path.join(b.dir, "합본.pdf"))))
+    lost = [w + c for c in say for w in ("첫주", "둘주") if t.count(w + c + "표시다.") != 1]
+    return hurt(chk + out + str(lost), not lost)
+
+
+@case("합본: --names는 이름을 찾아 알리기만 하고 PDF에 찍지 않으며, 절차에도 그렇게 적혀 있다")
+def _(s):
+    lib("weasyprint", "pymupdf", "lxml")
+    import pymupdf
+    b = Book(s, [("[p. 1]\n\n" + para(4)[0], "[p. 1]\n\n" + para(4)[1])])
+    out = b.run("typeset.py 합본.pdf --names 홍길동")
+    if b.code:
+        return out[-200:]
+    d = pymupdf.open(os.path.join(b.dir, "합본.pdf"))
+    t = "".join(q.get_text() for q in d) + str(d.metadata)
+    return hurt(out, "홍길동" not in t and "PDF에 찍지 않는다" in b.read("절차_합본.md"))
+
+
+@case("판정: 표본을 맡기는 말이 따로 있어, 표본이 아닌 원고나 조각을 열라고 하지 않는다")
+def _(s):
+    t = open(os.path.join(s, "assets/finish.md"), encoding="utf-8").read()
+    t = t[t.index("## 출간 판정"):t.index("\n## 합본")]
+    m = re.search(r"```text\n(너는 번역 검수자다.*?)```", t, re.S)
+    if not m:
+        return "판정 검수자에게 맡기는 말이 없다"
+    w = m[1]
+    return hurt(w[:200], all(x in w for x in ("<표본_1.md>", "번역지침.md", "<검수/판정_1.json>", '"file"', "■")) and not any(x in w for x in ("표본.md", "작업/", "나란히/", "심은", "심었", "출간")))
+
+
+@case("판정: 문장을 맞대는 법은 단위를 검수할 때와 같은 글이다. 한쪽만 고치면 여기서 걸린다")
+def _(s):
+    r = lambda f: open(os.path.join(s, "assets", f), encoding="utf-8").read()
+    cut = lambda t: re.search(r"문단마다 원문을 먼저 읽고.*?주와 인용도 본문과 똑같이 본다\.", t, re.S)
+    a, b = cut(r("run.md")), cut(r("finish.md"))
+    return hurt("finish.md에 그 글이 없다" if not b else "두 글이 다르다", bool(a and b) and a[0] == b[0])
+
+
+@case("판정: 두 번째 표본을 보는 검수자에게는 이번에 뽑은 쪽만 담긴 파일을 준다. 첫 표본에 심은 잘못이 책의 잘못으로 세어지지 않는다")
+def _(s):
+    bad = [("교회는 이 결정을 끝내 거두어들였다.", "교회는 이 결정을 끝내 거두어들이지 않았다."), ("로마의 주교만이 그 글을 읽었다.", "로마의 주교조차 그 글을 읽었다."),
+           ("세례는 죄를 모두 없앤다고 했다.", "세례는 지난 죄만 없앤다고 했다."), ("그 신조는 공의회보다 먼저 나왔다.", "그 신조는 공의회보다 나중에 나왔다.")]
+    U = [unit([(a, k + (" " + x if j == 2 else "")) for j, (a, k) in enumerate(para(6, i + j) for j in range(5))], 5 * i + 1) for i, (x, _) in enumerate(bad)]
+    b = Book(s, U, ["1장", "2장", "3장", "4장"])
+    for i, (x, y) in enumerate(bad, 1):
+        b.fix(f"u{i:02d}", {"old": x, "new": y, "kind": "부정과 유보", "meaning": True, "source": "", "why": ""})
+    b.run("tool.py sample --chars 1500 --plant 2")
+    spots = lambda f: re.findall(r"^■ (\S+)", b.read(f), re.M)
+    one = spots("표본.md")
+    out = b.run("tool.py sample --chars 1500 --plant 2 --seed 2")
+    if not os.path.exists(os.path.join(b.dir, "표본_2.md")):
+        return "이번에 뽑은 것만 담은 파일이 없다: " + out[:80]
+    K_, t = json.loads(b.read(".표본_정답.json")), b.read("표본_2.md")
+    return hurt(out, spots("표본.md") == one + spots("표본_2.md") and spots("표본_1.md") == one and all((k["심은 글"] in t) == (k["차수"] == 2) for k in K_) and len(K_) == 4
+                and "표본_2.md" in out and "심은" not in t and "표본_2.md" in b.read("절차_합본.md"))
+
+
+@case("판정: 검수자가 file을 함께 적으면 심은 것을 뺀 뒤에도 남는다")
+def _(s):
+    b = Book(s, [unit([para(6), para(6, 1)])])
+    b.fix("u01", {"old": K[1], "new": K[1].replace("주장할 뿐이다", "말할 뿐이다"), "kind": "부정과 유보", "meaning": True, "source": "x", "why": "x"})
+    b.run("tool.py sample --chars 500 --plant 1")
+    b.write("검수/판정_1.json", json.dumps([{"file": "u01.md", "old": K[2], "new": K[2] + " ", "meaning": True}], ensure_ascii=False))
+    out = b.run("tool.py planted 검수/판정_1.json")
+    return hurt(out, '"file": "u01.md"' in b.read("검수/판정_1_남은것.json"))
+
+
+@case("노력 단계: 한도가 모자란다는 말만으로 낮추지 않고, 2교와 판정은 맨 나중에 낮춘다")
+def _(s):
+    t = open(os.path.join(s, "assets/environment.md"), encoding="utf-8").read()
+    return hurt("아끼고 싶다고 하면 max를 모두 xhigh로 바꾼다", "max를 모두 xhigh로 바꾼다" not in t and "시간을 늘린다" in t and "편집 2교와 출간 판정은 맨 나중에" in t)
+
+
+@case("검수: 한 문장을 둘로 끊은 자리의 뒤 문장을 따로 보라고 한다")
+def _(s):
+    t = open(os.path.join(s, "assets/run.md"), encoding="utf-8").read()
+    return hurt("(가)에 없다", "뒤 문장" in t[t.index("(가) 문장 대조"):t.index("(나) 논증 되짚기")])
+
+
+@case("2교: 다른 회차가 이어받아도 앞 장에서 자주 고친 유형과 낱말을 보고 시작한다")
+def _(s):
+    b = Book(s, [unit([para(6)]), unit([para(6, 1)])], ["1장", "2장"])
+    b.fix("2교_01", *[{"file": "u01.md", "old": K[i], "new": K[i] + " 아마", "source": "es ist wohl so", "kind": "부정과 유보", "meaning": True, "why": "x"} for i in (0, 1, 2)])
+    t = b.read("절차_편집.md")
+    return hurt(b.run("tool.py kinds"), "부정과 유보 3건(2교 3)" in b.run("tool.py kinds") and "tool.py kinds" in t[t.index("너는 『시험』의 2교 편집자다"):t.index("## 교열")])
+
+
+@case("지침: 독일어 접속법이 남의 말을 나타낸다는 것을 적어 두었다")
+def _(s):
+    return hurt("없다", "접속법" in open(os.path.join(s, "assets/guidelines.md"), encoding="utf-8").read())
+
+
 @case("합본: 긴 주를 나누지 못하는 WeasyPrint면 멈추고, 그래도 짜야 할 때는 볼 데를 알린다")
 def _(s):
     lib("weasyprint", "pymupdf", "lxml")
@@ -2016,6 +2120,36 @@ def _(s):
     g, b = open(os.path.join(s, "assets", "guidelines.md"), encoding="utf-8").read(), open(os.path.join(s, "references", "scripture.md"), encoding="utf-8").read()
     lack = [w for w in ("not … because", "weil", "non quia", "wohl", "doch", "quidem") if w not in g] + [w for w in ("특정 역본",) if w not in b]
     return True if not lack else "없는 것: " + ", ".join(lack)
+
+
+@case("지침: 책마다 따로 정한 규칙이 일반 규칙보다 먼저라고 적혀 있고, 성서 인용이 그 예외임을 밝힌다")
+def _(s):
+    b = Book(s, [("[p. 1]\n\nA.", None)])
+    g = b.read("번역지침.md")
+    own = g[g.index("## 이 책에만 있는 규칙"):].split("{{")[0]          # 채울 자리({{ }}) 밖에 있어야 채운 뒤에도 남는다
+    t = open(os.path.join(s, "references", "scripture.md"), encoding="utf-8").read()
+    l = next((x for x in t.split("\n") if x.startswith("- 인용과 암시는")), "")
+    return hurt(f"{own!r} {l}", "위의 규칙과 다르면" in own and "예외다" in l and "‘인용문은 이 책의 문장에서 옮긴다’" in l and "인용문은 이 책의 문장에서 옮긴다" in g)
+
+
+@case("조판: 라틴어와 그리스어 인용 뒤의 [우리말]은 주로 바뀌지 않고 그대로 찍히며, 누가 붙였는지 일러두기로 알린다")
+def _(s):
+    lib("weasyprint", "pymupdf", "lxml")
+    import pymupdf
+    la, gr, say = "credis in remissionem peccatorum et vitam aeternam per sanctam ecclesiam", "ἡ ψυχὴ μελετᾷ εἶναι θεός", "라틴어와 그리스어 인용 바로 뒤의 [ ]는 옮기면서 붙인 우리말이다."
+    en = f"[p. 1]\n\n{para(3)[0]} “{la}” (2).¹\n\n{para(3, 3)[0]} {gr} (3).\n\n[^1]: Cf. {gr}."
+    ko = f"[p. 1]\n\n{para(3)[1]} “{la}” [죄의 용서를 네가 믿느냐](2).¹\n\n{para(3, 3)[1]} {gr} [영혼은 애써 닮으려 한다](3).\n\n[^1]: {gr} [영혼은 애써 닮으려 한다] 참조."
+    b = Book(s, [(en, ko)])
+    chk = b.run("tool.py check u01")
+    k = json.loads(b.read("책.json"))
+    k["일러두기"] = [say]
+    b.write("책.json", json.dumps(k, ensure_ascii=False))
+    out = b.run("typeset.py 합본.pdf --names 아무개")
+    if b.code:
+        return out[-200:]
+    t = re.sub(r"\s", "", "".join(q.get_text() for q in pymupdf.open(os.path.join(b.dir, "합본.pdf"))))
+    told = open(os.path.join(s, "references", "scripture.md"), encoding="utf-8").read()
+    return hurt(chk + out, "걸리는 데가 없다" in chk and "역주 0개" in out and t.count("[죄의용서를네가믿느냐]") == 1 and t.count("[영혼은애써닮으려한다]") == 2 and re.sub(r"\s", "", say) in t and say in told and "책.json의 ‘일러두기’" in told)
 
 
 @case("소제목: 아래 단계 소제목(###)이 빠지면 짚고, 합본에는 # 없이 윗단계보다 작게 찍힌다")
