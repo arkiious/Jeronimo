@@ -93,13 +93,13 @@ When work on the sentences is done, a proofreader goes over the whole book. It c
 
 ### Final stage
 
-#### 12\. Publication-readiness check
+#### 12\. Final quality check
 
-Part of the finished manuscript is given to a new agent, which judges whether it is fit to publish as it stands. The sample covers about 50,000 characters of the original, combining passages that were hard to translate with others chosen at random, and is checked against the original. Six errors corrected earlier are deliberately put back into the sample to see how many of them the agent finds. If even one error that changes the meaning turns up, it is corrected, that chapter is reviewed again, and a fresh sample is judged. If errors still turn up the third time, the manuscript does not pass, and you are told which chapters to read with care.
+Part of the finished manuscript is given to a new agent, which makes a final judgment on whether it conveys what the author meant. The sample covers about 50,000 characters of the original, combining passages that were hard to translate with others chosen at random, and is checked against the original. Six errors corrected earlier are deliberately put back into the sample to see how many of them the agent finds. If even one error that changes the meaning turns up, it is corrected, that chapter is reviewed again, and a fresh sample is judged. If errors still turn up the third time, the manuscript does not pass, and you are told which chapters to read with care.
 
 #### 13\. Producing the book
 
-The finished manuscript is made into a single PDF with figures, footnotes, translator's notes, and a bibliography. The original page numbers are marked in the text, so you can go straight to the original whenever you want to check something. Along with the PDF, you receive the result of the readiness check and a list of passages that need a specialist's eye.
+The finished manuscript is made into a single PDF with figures, footnotes, translator's notes, and a bibliography. The original page numbers are marked in the text, so you can go straight to the original whenever you want to check something. Along with the PDF, you receive the result of the final quality check and a list of passages that need a specialist's eye.
 
 #### 14\. Wrap-up
 
