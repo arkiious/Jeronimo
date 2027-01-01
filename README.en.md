@@ -101,7 +101,7 @@ The finished manuscript is made into a single PDF with figures, footnotes, trans
 
 When the translation is finished, the pipeline works out which errors kept recurring in this book and feeds that into the guidelines for the next one. New rules are tested first, and only those that actually reduce errors are kept. The terms settled for this book are also saved for reuse in other books in the same field. You receive the improved skill as a new file; reinstall it and it applies from your next book.
 
-**Passing through this process does not mean the translation is free of errors. Always check the original before you cite it!!**
+**Passing through every stage of this process does not mean the translation is free of mistranslations. Always check the original before you cite it!!**
 
 ## Copyright
 

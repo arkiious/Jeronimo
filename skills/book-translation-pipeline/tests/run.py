@@ -1040,9 +1040,9 @@ def _(s):
 def _(s):
     b = Book(s, [("[p. 1]\n\nA.", None)])
     z = b.run("tool.py todo")                  # 사용자가 정한 값
-    if not all(x in z for x in ("기본 xhigh", "원서 검토 max", "번역어 조사 max", "검수 max", "편집 2교 max", "출간 판정 max")):
+    if not all(x in z for x in ("기본 xhigh", "원서 검토 max", "번역어 조사 max", "심판 max", "검수 xhigh", "편집 2교 max", "출간 판정 max", "합본 high", "결산 xhigh")):
         return "정한 값과 다르다: " + z
-    b.write("환경.md", b.read("환경.md").replace('"검수": "max"', '"검수": ["xhigh", "max"]'))
+    b.write("환경.md", b.read("환경.md").replace('"검수": "xhigh"', '"검수": ["xhigh", "max"]'))
     a = b.run("tool.py todo")
     b.write("견적/설정_01.json", json.dumps({"run": {"review_effort": "max"}}))
     c = b.run("tool.py todo")
@@ -1098,10 +1098,10 @@ def _(s):
     b.write("견주기/결과.json", json.dumps(R, ensure_ascii=False))
     out = b.run("estimate.py pilot --duel")                      # 하나로 정해 두었으면 그대로 두고, 검수 횟수와 단위만 정한다
     x = json.loads(b.read("견적/설정_02.json"))
-    if (x["run"]["review_effort"], x["pilot"]["second"]) != ("max", 3):
+    if (x["run"]["review_effort"], x["pilot"]["second"]) != ("xhigh", 3):
         return "정해 둔 단계가 바뀐다: " + str(x["run"])
     os.remove(os.path.join(b.dir, "견적/설정_02.json"))
-    b.write("환경.md", env.replace('"검수": "max"', '"검수": ["xhigh", "max"]'))
+    b.write("환경.md", env.replace('"검수": "xhigh"', '"검수": ["xhigh", "max"]'))
     got = []
     for one, two, wrong, n in ((1, 5, 0, 3), (2, 2, 0, 3), (1, 3, 0, 3), (2, 4, 0, 6), (1, 4, 2, 3)):
         R = {f"u{i:02d}": {"둘 다": 0, "갑만": 0, "을만": 0, "둘 다 놓침": 0, "갑이 틀리게 고침": 0, "을이 틀리게 고침": 0, "글자": 20000} for i in range(1, n + 1)}

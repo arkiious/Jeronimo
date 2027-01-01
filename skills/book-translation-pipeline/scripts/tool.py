@@ -369,7 +369,7 @@ COPY = {"assets/guidelines.md": "번역지침.md", "assets/run.md": "실행_지�
         **{f"scripts/{f}.py": f"{f}.py" for f in ("tool", "proof", "round", "estimate", "figures", "front", "typeset", "fonts", "ocr", "settle", "share", "drive")}}
 
 
-EDITION = "2026-12-31.14"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
+EDITION = "2027-01-01.15"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
 
 
 def cmd_start(a):
