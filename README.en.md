@@ -95,7 +95,7 @@ When work on the sentences is done, a proofreader goes over the whole book. It c
 
 #### 12\. Final quality check
 
-Part of the finished manuscript is given to a new agent, which makes a final judgment on whether it conveys what the author meant. The sample covers about 50,000 characters of the original, combining passages that were hard to translate with others chosen at random, and is checked against the original. Six errors corrected earlier are deliberately put back into the sample to see how many of them the agent finds. If even one error that changes the meaning turns up, it is corrected, that chapter is reviewed again, and a fresh sample is judged. If errors still turn up the third time, the manuscript does not pass, and you are told which chapters to read with care.
+Part of the finished manuscript is given to a new agent, which judges the final quality of the translation. The sample covers about 50,000 characters of the original, combining passages that were hard to translate with others chosen at random, and is checked against the original. Six errors corrected earlier are deliberately put back into the sample to see how many of them the agent finds. If even one error that changes the meaning turns up, it is corrected, that chapter is reviewed again, and a fresh sample is judged. If errors still turn up the third time, the manuscript does not pass, and you are told which chapters to read with care.
 
 #### 13\. Producing the book
 
