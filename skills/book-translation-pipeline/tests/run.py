@@ -181,6 +181,35 @@ def _(s):
     return hurt(out + todo, not b.code and "Traceback" not in out and "통독 기록이 없다" in out and "논증" in out and "할 일: 번역 | u05" in todo)
 
 
+@case("그림: 설명문을 그림과 맞대고 그림 안의 글을 옮기라는 말이, 번역자와 검수자가 받는 글에 들어 있다")
+def _(s):
+    t = open(os.path.join(s, "assets/run.md"), encoding="utf-8").read()
+    tr, rv, step = t[t.index("### 번역자"):t.index("### 검수자")], t[t.index("(가) 문장 대조"):t.index("(나) 논증 되짚기")], t[t.index("4. 검수자를 띄운다"):t.index("5. 고침을 모은다")]
+    return hurt(f"번역자 {'그림 안에 글이 있으면' in tr}, 검수자 {'그림 안의 글' in rv}, 꺼내기 {'그림/' in step}", "그림 안에 글이 있으면" in tr and "‘! ’" in rv and "그림/" in rv and "그림 안의 글" in rv and "그림/" in step)
+
+
+@case("그림: 설명문에 단 역주가 그 쪽 아래로 내려가고, 검수자의 조각에 그림 줄이 원문과 나란히 들어 있다")
+def _(s):
+    lib("weasyprint", "pymupdf", "lxml")
+    import pymupdf
+    from PIL import Image
+    en = f"[p. 1]\n\n{para(4)[0]}\n\n! Figure 1.1 Plan of the stage\n\n{para(4, 2)[0]}"
+    ko = f"[p. 1]\n\n{para(4)[1]}\n\n! Figure 1.1 무대의 평면도 [역주: 그림 안의 글은 ‘audience’(객석)다.]\n\n{para(4, 2)[1]}"
+    b = Book(s, [(en, ko)])
+    os.makedirs(os.path.join(b.dir, "그림"), exist_ok=True)
+    Image.new("RGB", (400, 200), (200, 200, 200)).save(os.path.join(b.dir, "그림", "a.png"))
+    b.write("그림/목록.tsv", "번호\t파일\t쪽\t너비\t앞글\t뒷글\t설명문\nFigure 1.1\ta.png\t1\t60\t\t\tPlan\n")
+    chk, out = b.run("tool.py check u01"), b.run("typeset.py 합본.pdf --names 아무개")
+    if b.code:
+        return out[-200:]
+    b.run("tool.py side u01")
+    side = "".join(b.read("나란히/" + f) for f in os.listdir(os.path.join(b.dir, "나란히")))
+    d = pymupdf.open(os.path.join(b.dir, "합본.pdf"))
+    pg = next(p for p in d if "평면도" in p.get_text())
+    y = {w: pg.search_for(w)[0].y0 for w in ("평면도", "객석")}
+    return hurt(chk + out + str(y), "걸리는 데가 없다" in chk and "역주 1개" in out and y["객석"] > y["평면도"] + 60 and "[역주" not in pg.get_text() and side.count("! Figure 1.1") == 2)
+
+
 @case("통독: 길잡이는 번역자만 본다. 검수자의 조각과 지시문에는 나오지 않는다")
 def _(s):
     b = toured(s)
@@ -1888,6 +1917,86 @@ def _(s):
 @case("지침: 독일어 접속법이 남의 말을 나타낸다는 것을 적어 두었다")
 def _(s):
     return hurt("없다", "접속법" in open(os.path.join(s, "assets/guidelines.md"), encoding="utf-8").read())
+
+
+def greekbook(s, greek=True):
+    """그리스어가 섞인 본문과 주. 글꼴은 fonts.py로 만든다."""
+    lib("weasyprint", "pymupdf", "lxml")
+    if not shutil.which("npm"):
+        raise Skip("npm이 없다")
+    g = ["τὸ θεῖον καὶ ἡ ψυχή", "ζῷον ἀθάνατον", "ὡς τὰ ἐν ἀνθρώποις", "μελετᾷ εἶναι θεός"] if greek else ["τὸ θεῖον".translate({ord(c): "가" for c in "τὸ θεῖον"})] * 4
+    src, ko = [], []
+    for p in range(1, 9):
+        a, k = para(5, p)
+        x = f"{k} {g[p % 4]}을 말한다. *Dasein*과 *현존재*를 가른다. {k} {g[(p + 1) % 4]}도 나온다. {k}"
+        src.append(f"[p. {p}]\n\n{a}¹\n\n[^1]: Note.")
+        ko.append(f"[p. {p}]\n\n{x}¹\n\n[^1]: {k} {g[p % 4]}을 말한다. {k}")
+    b = Book(s, [("# One\n\n" + "\n\n".join(src), "# 첫째 장 (One)\n\n" + "\n\n".join(ko))])
+    out = b.run("fonts.py")
+    if "받지 못했다" in out:
+        raise Skip("npm에서 글꼴을 받지 못했다")
+    return b, out
+
+
+@case("글꼴: 강세 붙은 그리스어가 한 글꼴로 찍히고, 글자가 뒤바뀌지 않으며, 그 줄의 간격과 양끝이 흐트러지지 않는다")
+def _(s):
+    b, out = greekbook(s)
+    if not os.path.exists(os.path.join(b.dir, "글꼴", "BmGreek-400.ttf")):
+        return "그리스어 글꼴을 만들지 않는다"
+    import pymupdf
+    from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
+    say = b.run("typeset.py 합본.pdf --names 아무개")
+    if b.code:
+        return say[-200:]
+    d, font, seen, gaps, edge = pymupdf.open(os.path.join(b.dir, "합본.pdf")), set(), {}, set(), []
+    for n, pg in enumerate(d):
+        L = {}
+        for c in (c for k in pg.get_text("dict")["blocks"] for l in k.get("lines", []) for c in l["spans"]):
+            if re.search("[\u0370-\u03ff\u1f00-\u1fff]", c["text"]):
+                font.add(c["font"].split("-")[0])
+            if abs(c["size"] - 9.9) < 0.1:
+                L.setdefault(round(c["origin"][1], 1), []).append(c["bbox"][2])
+        ys = sorted(L)
+        gaps |= {round(y2 - y1, 1) for y1, y2 in zip(ys, ys[1:]) if 14 < y2 - y1 < 22}
+        edge += [max(L[y]) for y, z in zip(ys, ys[1:]) if 14 < z - y < 22]          # 문단의 마지막 줄은 짧아도 된다
+        for c in (c for k in pg.get_text("rawdict")["blocks"] for l in k.get("lines", []) for x in l["spans"] if abs(x["size"] - 9.9) < 0.1 for c in x["chars"]):
+            if "\u1f00" <= c["c"] <= "\u1fff" and c["c"] not in seen:
+                seen[c["c"]] = pg.get_pixmap(dpi=900, clip=pymupdf.Rect(c["bbox"]), colorspace="gray")
+    F, off = ImageFont.truetype(os.path.join(b.dir, "글꼴", "BmGreek-400.ttf"), 124), []          # 9.9pt를 900dpi로 뜬 크기
+    ink = lambda i: ImageStat.Stat(i).sum[0]
+    for c, x in seen.items():          # 찍힌 모양을, 글꼴에서 그 글자를 바로 꺼내 같은 자리에 그린 것과 견준다
+        a, z = ImageChops.invert(Image.frombytes("L", (x.width, x.height), x.samples)), Image.new("L", (x.width, x.height))
+        ImageDraw.Draw(z).text((0, round(x.height * 1151 / 1437)), c, font=F, fill=255, anchor="ls")
+        if ink(ImageChops.difference(a, z)) > 0.5 * (ink(a) + ink(z)) / 2:
+            off.append(c)
+    top = max(edge)
+    short = [e for e in edge if top - e > 6]
+    return hurt(f"{font} 간격 {gaps} 짧은 줄 {len(short)}/{len(edge)} 뒤바뀐 글자 {off} {say}", font == {"BmGreek"} and len(seen) > 8 and not off and max(gaps) - min(gaps) < 0.2 and len(short) <= 9 and "얼룩진다" not in say)
+
+
+@case("글꼴: 그리스어가 없는 책은 그리스어 글꼴이 있으나 없으나 한 점도 다르지 않게 찍힌다")
+def _(s):
+    b, out = greekbook(s, False)
+    import pymupdf
+    gr = [f for f in os.listdir(os.path.join(b.dir, "글꼴")) if f.startswith("BmGreek")]
+    if not gr:
+        return "그리스어 글꼴을 만들지 않는다"
+    look = lambda: [p.get_pixmap(dpi=80).samples for p in pymupdf.open(os.path.join(b.dir, "합본.pdf"))]
+    b.run("typeset.py 합본.pdf --names 아무개")
+    one = look()
+    for f in gr:
+        os.remove(os.path.join(b.dir, "글꼴", f))
+    say = b.run("typeset.py 합본.pdf --names 아무개")
+    return hurt(say, len(one) > 6 and one == look() and "얼룩진다" not in say)
+
+
+@case("조판: 강세 붙은 그리스어가 나오는데 그리스어 글꼴을 만들지 않았으면 알린다")
+def _(s):
+    lib("weasyprint", "pymupdf", "lxml")
+    b = Book(s, [("[p. 1]\n\nA.", "[p. 1]\n\n그는 ζῷον을 말한다.")])
+    a = b.run("typeset.py 합본.pdf --names 아무개")
+    b.write("작업/u01.md", "[p. 1]\n\n그는 λογος를 말한다.")
+    return hurt(a, "fonts.py를 돌리고" in a and "fonts.py를 돌리고" not in b.run("typeset.py 합본.pdf --names 아무개"))
 
 
 @case("합본: 긴 주를 나누지 못하는 WeasyPrint면 멈추고, 그래도 짜야 할 때는 볼 데를 알린다")

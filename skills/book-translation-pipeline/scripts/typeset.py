@@ -241,7 +241,7 @@ def glue_last_words(html):
 
 # ───────── 판면 ─────────
 def fonts():
-    """본문은 Noto Serif CJK KR. fonts.py가 만든 글꼴이 글꼴/에 있으면 로마자 기울임(BmLatin)과 음역 부호(BmExt)를 거기서 쓴다."""
+    """본문은 Noto Serif CJK KR. fonts.py가 만든 글꼴이 글꼴/에 있으면 로마자 기울임(BmLatin)과 음역 부호(BmExt), 그리스어(BmGreek)를 거기서 쓴다."""
     fam = "'Noto Serif CJK KR', 'Source Han Serif K', 'Source Han Serif KR', 'Noto Serif KR'"
     try:
         got = subprocess.run(["fc-list", ":lang=ko", "family"], capture_output=True, text=True).stdout
@@ -249,12 +249,13 @@ def fonts():
             print("확인할 것: 본명조(Noto Serif CJK KR)가 없어 다른 글꼴로 짠다. apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra")
     except FileNotFoundError:
         pass
-    face, need = [], [("BmExt", w, "normal") for w in (400, 600, 700)] + [("BmLatin", w, "italic") for w in (400, 600, 700)]
     path = lambda n, w: os.path.abspath(os.path.join("글꼴", f"{n}-{w}.ttf"))
-    if all(os.path.exists(path(n, w)) for n, w, _ in need):
-        face = [f"@font-face {{ font-family: '{n}'; font-weight: {w}; font-style: {s}; src: url('file://{path(n, w)}'); }}" for n, w, s in need]
-        return "\n".join(face), f"{fam}, 'BmExt', serif", f"'BmLatin', {fam}, 'BmExt', serif"
-    return "", f"{fam}, 'Noto Serif', 'DejaVu Serif', serif", f"'Source Serif 4', 'Noto Serif', 'Liberation Serif', 'DejaVu Serif', {fam}, serif"
+    made = lambda n: all(os.path.exists(path(n, w)) for w in (400, 600, 700))
+    face = lambda n, s="normal": "".join(f"@font-face {{ font-family: '{n}'; font-weight: {w}; font-style: {s}; src: url('file://{path(n, w)}'); }}\n" for w in (400, 600, 700))
+    css, gr = (face("BmGreek"), "'BmGreek', ") if made("BmGreek") else ("", "")          # 그리스어만 든 글꼴이라 맨 앞에 두어도 다른 글자는 본문 글꼴로 간다
+    if made("BmExt") and made("BmLatin"):
+        return css + face("BmExt") + face("BmLatin", "italic"), f"{gr}{fam}, 'BmExt', serif", f"{gr}'BmLatin', {fam}, 'BmExt', serif"
+    return css, f"{gr}{fam}, 'Noto Serif', 'DejaVu Serif', serif", f"{gr}'Source Serif 4', 'Noto Serif', 'Liberation Serif', 'DejaVu Serif', {fam}, serif"
 
 
 def facestyle():
@@ -546,6 +547,8 @@ def render(body, out):
     except ImportError:
         sys.exit("weasyprint가 없다. pip install weasyprint==70.0 pymupdf lxml --break-system-packages")
     patch_engine()
+    if re.search("[\u0370-\u0390\u03aa-\u03b0\u03ca-\u03ff\u1f00-\u1fff]", body) and not os.path.exists(os.path.join("글꼴", "BmGreek-400.ttf")):          # 본명조에 없는 그리스 글자
+        print("확인할 것: 강세 붙은 그리스어가 나오는데 그리스어 글꼴이 없어 한 낱말이 두 글꼴로 얼룩진다. python3 fonts.py를 돌리고 다시 짠다")
     marks, doc = {}, None
     base = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>{esc(BOOK["제목"])}</title><meta name="author" content="{esc(BOOK["지은이"])}">'
             f'<style>{css()}</style></head><body>{body}</body></html>')      # lang="ko"를 주면 본명조의 줄 끝이 조금 모자란다. 언어는 아래에서 PDF에만 적는다
