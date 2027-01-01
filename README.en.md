@@ -53,7 +53,7 @@ It reads the preface, the conclusion, and the opening and close of each chapter,
 
 #### 3\. Full read-through
 
-Before translation begins, one agent reads the original from beginning to end. Each translator sees only the portion at hand, so this agent writes down in advance what only someone who has read the whole book can know. For each portion it prepares a guide of about five lines: what the passage does in the argument of the book as a whole, whose views it reports and whether the author agrees with them, what background the author leaves unexplained, and which sentences are easy to misread. It looks the background up instead of guessing. It also collects expressions whose meaning becomes clear only later in the book and shows them to the translator of each portion where they appear. Only the translator reads these guides. If a guide is wrong and the reviewer shares the same misunderstanding, no one is left to catch the error.
+It reads the original from beginning to end and writes down in advance what only someone who has read the whole book can know. For each portion it prepares a guide of about five lines, covering such things as what the passage does in the argument of the book as a whole, whose views it reports, and whether the author agrees with them. It also collects expressions whose meaning becomes clear only later in the book and shows them to the translator of each portion where they appear.
 
 #### 4\. Terminology research
 
