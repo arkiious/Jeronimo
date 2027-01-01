@@ -37,8 +37,6 @@ Claude first measures the book and estimates how long it will take. It then asks
 
 The resume file is a single zip containing all the work done so far. If the chat ends or you hit a limit, upload that file and the book's PDF to a new chat and say "이어서 번역해 줘" ("Continue the translation"). You only need to keep the most recent one.
 
-To save on usage, say "노력 단계가 max인 일을 모두 xhigh로 낮춰 줘" ("Lower every stage set to max to xhigh"). It runs faster but catches fewer subtle errors.
-
 ## The full process
 
 ### Preparation
