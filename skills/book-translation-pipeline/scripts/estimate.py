@@ -7,6 +7,7 @@
   usage                                 지금 사용률(상태 줄이 남긴 값)
   pilot   --duel                        시험 번역으로 잰 값을 넣어 검수의 노력 단계, 검수 횟수, 단위 크기를 확정한다
   turn                                  이번 회차에 옮길 단위 수
+  next                                  다음 예약의 cron. 24시간에 나누어떨어지지 않는 간격이면 회차마다 이것으로 옮긴다
   recheck --chars N --units N --escaped M …   한 장이 끝날 때마다 다시 잰다
   pace    --every 8 | --mode 이어서      하던 책의 예약 간격을 바꾼다
   statusline                            상태 줄에 걸어 두면 사용률을 파일로 남긴다(환경.md의 ‘사용량 재기’)
@@ -479,6 +480,20 @@ def cmd_turn(a):
     print(int(math.floor(n * (t + 1)) - math.floor(n * t)))
 
 
+def cmd_next(a):
+    """다음 예약의 cron(이 환경의 시계). cron은 날마다 0시부터 다시 세어 5시간 간격을 적지 못한다. 그래서 회차마다 지금부터 5·10·15·20시간 뒤로 옮긴다.
+    뒤의 셋은 다음 회차가 한도에 걸려 예약을 옮기지 못했을 때 이어받을 자리다."""
+    p = latest(Path(a.out))[1]
+    if not p:
+        sys.exit("%s에 설정_NN.json이 없다. count와 plan을 먼저 돌린다." % a.out)
+    every = json.loads(p.read_text(encoding="utf-8"))["run"]["every_hours"]
+    if 24 % every == 0:
+        print("그대로 둔다: %s" % ("17 * * * *" if every == 1 else "17 0 * * *" if every == 24 else "17 */%d * * *" % every))
+        return
+    h = time.localtime().tm_hour if a.hour is None else a.hour
+    print("옮긴다: 17 %s * * *" % ",".join(str(x) for x in sorted((h + k) % 24 for k in range(every, 24, every))))
+
+
 def dollars(tok):
     i, w, r, o = (float(x) for x in tok.split(","))
     return (i * PRICE["input"] + w * PRICE["cache_write"] + r * PRICE["cache_read"] + o * PRICE["output"]) / 1e6
@@ -603,8 +618,9 @@ def main():
     q = p.add_subparsers(dest="cmd", required=True)
     x = q.add_parser("count"); x.add_argument("pdf", nargs="+"); x.add_argument("--lang", choices=tuple(NAMES)); x.add_argument("--ocr-pages", type=int, default=24)
     x = q.add_parser("plan"); x.add_argument("--plan", choices=["auto", *PLANS], default="auto"); x.add_argument("--density", type=int, choices=range(4), required=True, help="논증 밀도 0–3")
-    x.add_argument("--choose", choices=("권장", "꼼꼼히", "빠르게"), default="권장"); x.add_argument("--mode", choices=("이어서", "간격"), help="쉬지 않고 이어 갈지, 간격을 둘지. 주지 않으면 환경.md의 ‘진행’"); x.add_argument("--every", type=int, choices=range(1, 25), metavar="시간", default=ENV.get("간격", 4), help="예약 간격(시간). 주지 않으면 환경.md의 ‘간격’"); x.add_argument("--reserve", type=int, default=25, help="다른 일에 남겨 둘 주간 한도(%%)")
+    x.add_argument("--choose", choices=("권장", "꼼꼼히", "빠르게"), default="권장"); x.add_argument("--mode", choices=("이어서", "간격"), help="쉬지 않고 이어 갈지, 간격을 둘지. 주지 않으면 환경.md의 ‘진행’"); x.add_argument("--every", type=int, choices=range(1, 25), metavar="시간", default=ENV.get("간격", 5), help="예약 간격(시간). 주지 않으면 환경.md의 ‘간격’"); x.add_argument("--reserve", type=int, default=25, help="다른 일에 남겨 둘 주간 한도(%%)")
     q.add_parser("usage"); q.add_parser("statusline"); q.add_parser("turn").add_argument("--index", type=int, help=argparse.SUPPRESS)
+    q.add_parser("next").add_argument("--hour", type=int, help=argparse.SUPPRESS)
     x = q.add_parser("pace"); x.add_argument("--every", type=int, choices=range(1, 25), metavar="시간"); x.add_argument("--mode", choices=("이어서", "간격"))
     for n in ("pilot", "recheck"):
         x = q.add_parser(n); x.add_argument("--chars", type=int, required=n == "recheck", help="옮긴 원문 글자 수")

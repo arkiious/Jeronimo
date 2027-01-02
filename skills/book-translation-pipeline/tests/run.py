@@ -2622,7 +2622,7 @@ def paced(s, *more, chars=600000):
     return b, lambda: json.loads(b.read("견적/설정_%02d.json" % max(int(f[3:5]) for f in os.listdir(os.path.join(b.dir, "견적")) if re.fullmatch(r"설정_\d+\.json", unicodedata.normalize("NFC", f)))))
 
 
-@case("간격: 기본은 4시간 간격이고, 한도가 모자라도 간격은 그대로 두고 옮기는 양만 줄인다")
+@case("간격: 기본은 5시간 간격이고, 한도가 모자라도 간격은 그대로 두고 옮기는 양만 줄인다")
 def _(s):
     b, now = paced(s)
     first = now()
@@ -2630,7 +2630,7 @@ def _(s):
     x = now()
     n = x["run"]["units_per_run"]
     turns = [int(b.run(f"estimate.py turn --index {i}")) for i in range(16)]
-    return hurt(str((first["run"], x["run"], turns)), first["mode"] == x["mode"] == "간격" and first["run"]["every_hours"] == x["run"]["every_hours"] == 4 and n < 0.5 and sum(turns) == 16 * n and "한 단위를" in b.read("견적/견적서.md"))
+    return hurt(str((first["run"], x["run"], turns)), first["mode"] == x["mode"] == "간격" and first["run"]["every_hours"] == x["run"]["every_hours"] == 5 and n < 0.5 and sum(turns) == 16 * n and "한 단위를" in b.read("견적/견적서.md"))
 
 
 @case("간격: 말한 대로 8시간이나 쉬지 않는 것으로 시작하고, 하던 책도 바꾼다")
@@ -2667,8 +2667,32 @@ def _(s):
 def _(s):
     t = open(os.path.join(s, "scripts", "settle.py"), encoding="utf-8").read()
     m = re.search(r'nxt = (f"\{day\}[^\n#]*)', t)
-    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1")]
-    return hurt(str(got), got == ["2027-01-03.20"] * 2)
+    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2")]
+    return hurt(str(got), got == ["2027-01-03.20"] * 3)
+
+
+# ───────── 19.2판에서 더한 것 ─────────
+@case("간격: 5시간 간격은 날이 바뀌어도 이어지고, 회차가 끊겨 예약을 옮기지 못해도 5시간 뒤가 이어받는다")
+def _(s):
+    b, _now = paced(s)
+    at, gaps, spare = 3, [], []
+    for _i in range(26):
+        out = b.run(f"estimate.py next --hour {at % 24}")
+        m = re.search(r"옮긴다: 17 ([\d,]+) \* \* \*", out)
+        if not m:
+            return out
+        wait = sorted((int(x) - at - 1) % 24 + 1 for x in m.group(1).split(","))          # 몇 시간 뒤에 열리는가
+        gaps.append(wait[0]); spare.append(wait); at += wait[0]
+    b.run("estimate.py pace --every 8")
+    fixed = b.run("estimate.py next")
+    return hurt(str((gaps, spare[0], fixed)), set(gaps) == {5} and all(w == [5, 10, 15, 20] for w in spare) and "그대로 둔다: 17 */8 * * *" in fixed)
+
+
+@case("간격: 회차마다 일을 시작하기 전에 예약을 옮기라고 지시문에 있고, 미리 승인받았다")
+def _(s):
+    r = lambda f: open(os.path.join(s, "assets", f), encoding="utf-8").read()
+    t = r("run.md")
+    return hurt(t[:200], 0 < t.find("estimate.py next") < t.find("estimate.py turn") and "시각을 다음 간격으로 옮기는 것" in r("schedule.md") and "estimate.py next" in open(os.path.join(s, "references", "setup.md"), encoding="utf-8").read())
 
 
 def main():

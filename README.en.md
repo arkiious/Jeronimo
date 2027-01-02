@@ -39,7 +39,7 @@ The resume file is a single zip containing all the work done so far. If the chat
 
 ### Schedule
 
-By default the scheduled task runs every 4 hours, that is, 6 times a day around the clock. If your usage limit runs short, the interval stays the same and each run translates less. Some runs may therefore translate nothing and simply wait.
+By default the scheduled task runs every 5 hours around the clock, matching the cycle of Claude's 5-hour usage limit. The interval carries straight on across midnight: each run moves the next one to 5 hours later, so the times of day shift from one day to the next. If your usage limit runs short, the interval stays the same and each run translates less. Some runs may therefore translate nothing and simply wait.
 
 To change this, say so when you start the book. You can also change it partway through.
 
