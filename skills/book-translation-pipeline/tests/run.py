@@ -2615,6 +2615,17 @@ def _(s):
     return hurt(one + two, "용어집에서 people에도 쓴다" in one and "뭉친 번역어의 후보 0개" in two)
 
 
+@case("일관성: 한 장에서 뭉친 말은, 다른 장들이 그 말을 달리 옮겼어도 찾는다")
+def _(s):
+    b = folk(s)
+    one = (b.read("원문/u01.txt").split("[원문]\n")[-1], b.read("작업/u01.md"))
+    far = ("[p. 9]\n\n" + "\n\n".join(f"Some people of town {i} sold bread." for i in range(12)), "[p. 9]\n\n" + "\n\n".join(f"{i}번 마을의 사람들 몇이 빵을 팔았다." for i in range(12)))
+    c = Book(s, [(one[0][one[0].index("[p. 1]"):], one[1]), far], chapters=["1장", "2장"])
+    c.write("작업/용어집_01.tsv", HEAD + "nation\t\t민족\t용어\t\t관용\t\t\n")
+    out = c.run("tool.py consistency u01")
+    return hurt(out, "뭉친 번역어 ‘민족’" in out and "people" in out)
+
+
 def paced(s, *more, chars=600000):
     b = Book(s, [("[p. 1]\n\n" + E[1], "[p. 1]\n\n" + K[1])])
     vol = dict(file="x", pages=1, mode="", lang="en", body_pages=100, chars=chars, skipped_index_pages=0, skipped_bibliography_chars=0)

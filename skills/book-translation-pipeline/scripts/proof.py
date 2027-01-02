@@ -596,7 +596,8 @@ def cmd_consistency(a):
             print(f"{keys(r)[0]} → {r['번역어']}: 원문에는 나오는데 번역어가 보이지 않는 단위 "
                   + " ".join(u + (f"({'·'.join(w[:3])}{'…' if len(w) > 3 else ''}쪽)" if (w := where(u)) else "") for u in miss))
     print(f"후보 {n}개. 그 자리의 원문을 보고, 뜻이 같은데 다르게 옮겼으면 맞춘다. 문맥이 달라 다르게 옮긴 것은 둔다.")
-    B = [x for x in blends(U) if not a.units or {u for u, _ in x[5]} & set(a.units)]
+    # 장마다 따로 센다. 책 전체로 세면 한 장에서 뭉친 말이, 그 말을 달리 옮긴 다른 장들에 묻힌다
+    B = [x for _, _, us in chapters() if not a.units or set(us) & set(a.units) for x in blends({u: U[u] for u in us if u in U}) if not a.units or {u for u, _ in x[5]} & set(a.units)]
     for ko, own, w, k, m, at in B:
         here = list(dict.fromkeys(f"{u} {p}" for u, p in at if not a.units or u in a.units))
         print(f"뭉친 번역어 ‘{ko}’: {own}에 쓰는 말인데 " + (f"{w}에도 쓰인 듯하다({w} {m}번 가운데 {k}번쯤)" if k else f"용어집에서 {w}에도 쓴다") + ". 두 말이 함께 나오는 데 " + ", ".join(here[:8]) + (f" 밖에 {len(here) - 8}곳" if len(here) > 8 else ""))
@@ -606,9 +607,10 @@ def cmd_consistency(a):
 def blends(U):
     """서로 다른 원어가 우리말 하나로 뭉친 후보: [(번역어, 본디 원어, 뭉친 원어, 뭉친 수, 그 말의 수, [(단위, 자리)])].
     번역어가 제 원어보다 많이 나온 문단을 모으고, 그 남는 수를 함께 오르내리며 채우는 다른 원어를 찾는다. 두 말이 한 문단에 함께 나온 적이 없으면 헷갈릴 일이 적어 뺀다."""
-    base = lambda w: w[:-3] + "y" if w.endswith("ies") and len(w) > 4 else re.sub(r"(?<=[^su])s$", "", w)
+    base = lambda w: w[:-3] + "y" if w.endswith("ies") and len(w) > 4 else re.sub(r"(?<=[^sui])s$", "", w)
     words = lambda t: [base(w) for w in re.findall(r"[^\W\d_]{3,}", t.lower()) if w not in STOP]
-    kin = lambda w, K: w in K or len(w) > 4 and any(len(k) > 4 and w[:5] == k[:5] for k in K)          # culture와 cultural은 한 말로 센다
+    near4 = lambda w, k: w[:n] == k[:n] if (n := min(5, len(w) - 1, len(k) - 1)) >= 4 else False
+    kin = lambda w, K: w in K or any(near4(w, k) for k in K)          # culture와 cultural, argue와 argument는 한 말로 센다
     P = [(u, at, words(plain(b)), plain(re.sub(r"\([^()]*\)", "", TN.sub("", d)))) for u in U for at, b, d in aligned(source(u)["text"], U[u])]
     raw = [plain(b) for u in U for _, b, _ in aligned(source(u)["text"], U[u])]
     W, by, out = [Counter(p[2]) for p in P], {}, []
@@ -631,7 +633,7 @@ def blends(U):
             continue
         mine = {w for w in tot if kin(w, one)}
         own = [sum(x[w] for w in mine if w in x) for x in W]
-        over = [max(0, p[3].count(ko) - n) for p, n in zip(P, own)]
+        over = [max(0, len(re.findall(r"(?<![가-힣])" + ko, p[3])) - n) for p, n in zip(P, own)]          # ‘탈근대적’ 속의 ‘근대적’은 세지 않는다
         need = sum(over)
         while sum(over) >= MERGED:
             best = None
