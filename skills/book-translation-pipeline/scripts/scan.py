@@ -5,7 +5,7 @@
   python3 scan.py read <원서.pdf> [--lang de] [--pages 12-340] [--key 다른판.txt …]    확인/쪽글.txt, 확인/의심.tsv, 확인/의심_01.png … 을 만든다
   python3 scan.py fix                                                            확인/답.tsv를 쪽글에 넣고, 남은 번호를 알린다
 
-책 폴더에서, 원문/을 만들기 전에 돌린다. 쪽마다 조건을 바꾸어 세 번, 그리스어 토막은 두 번 더 읽는다. 여러 번 같게 읽힌 낱말은 그대로 쓰고,
+책 폴더에서, 원문/을 만들기 전에 돌린다. 먼저 쪽을 바로 세운다. 그늘을 지우고, 기운 것을 돌리고, 펼친 면과 여러 단을 나눈다. 그다음 쪽마다 조건을 바꾸어 세 번, 그리스어 토막은 두 번 더 읽는다. 여러 번 같게 읽힌 낱말은 그대로 쓰고,
 늘 헷갈리는 글자(옛 활자의 κ는 거의 χ로 읽힌다)만 사전으로 가린다. 읽은 낱말을 지우고도 남은 먹이 있으면 빠진 글로 본다.
 읽은 것은 확인/읽기/에 쪽마다 남으므로 끊겨도 같은 명령을 다시 돌리면 이어서 한다. '쪽'은 PDF에서 센 차례다.
 --key에는 그리스어가 바르게 든 글(다른 판에서 뽑은 글, 원전)을 준다. 사전으로만 쓰고 베끼지 않는다.
@@ -24,6 +24,7 @@ import importlib.util
 import io
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -209,25 +210,144 @@ def join(B, C):
     return L
 
 
-def picture(pdf, i):
+# 쪽 바로 세우기. 기운 쪽, 그늘진 쪽, 두 쪽을 펼쳐 한 장에 뜬 것, 두세 단으로 짠 쪽을 그대로 읽으면 옆 줄끼리 이어 붙고, 그것은 어느 그물에도 걸리지 않는다
+def flat(im):
+    """그늘과 바탕색을 지우고, 책등이나 가장자리의 검은 띠를 지운다"""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    a = np.array(im).astype(float)
+    if (a > 250).mean() < 0.6:                 # 바탕이 이미 새하얀 흑백 스캔은 건드리지 않는다. 굵은 활자가 뭉개진다
+        k = max(1, round(im.height / 150))
+        s = im.resize((max(1, im.width // k), max(1, im.height // k)), Image.BOX).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.BoxBlur(3)).resize(im.size, Image.BILINEAR)
+        a = np.clip(a / np.maximum(np.asarray(s), 40) * 250, 0, 255)
+    a[:, (a < 130).mean(0) > 0.5] = 250        # 위아래로 줄곧 검은 줄은 글자가 아니다. 가로로는 굵은 활자의 밑동이 그만큼 검을 수 있어 가장자리에서만 지운다
+    row, e = (a < 130).mean(1) > 0.7, max(1, int(len(a) * 0.05))
+    row[e:-e] = False
+    a[row] = 250
+    return Image.fromarray(a.astype("uint8"))
+
+
+def small(im):
+    import numpy as np
+    from PIL import Image
+    return np.asarray(im.resize((max(1, im.width // 4), max(1, im.height // 4)), Image.BOX)) < 150
+
+
+def tilt(im):
+    """글줄이 가장 또렷이 갈라지는 각도"""
+    import numpy as np
+    from PIL import Image
+    b = Image.fromarray((small(im) * 255).astype("uint8"))
+    f = lambda a: float((np.diff(np.asarray(b.rotate(a, resample=Image.NEAREST)).astype(float).sum(1)) ** 2).sum())
+    c = max(np.arange(-5, 5.01, 0.5), key=f)
+    a = float(max(np.arange(c - 0.4, c + 0.41, 0.1), key=f))
+    return a if abs(a) > 0.15 and f(a) > 1.03 * f(0) else 0.0
+
+
+def halves(im):
+    """가운데에 위아래로 길게 빈 띠가 있으면 [위, 왼쪽, 오른쪽, 아래]의 자리. 없으면 []"""
+    import numpy as np
+    b = small(im)
+    h, w = b.shape
+    wide, best, have = 7, (0, 0, 0, 0), np.concatenate([[0], b.any(1).cumsum()])
+    for x in range(int(w * 0.28), int(w * 0.72) - wide, 2):
+        full = np.concatenate([[1], (b[:, x:x + wide].sum(1) > 0).astype(int), [1]])
+        at = np.flatnonzero(full)
+        n = int((have[at[1:] - 1] - have[at[:-1]]).argmax())          # 글이 있는 줄만 센다. 쪽 아래의 빈 종이는 띠가 아니다
+        run = int(have[at[n + 1] - 1] - have[at[n]])
+        if run > best[0] + 4 or abs(run - best[0]) <= 4 and best[0] and abs(x - w / 2) < abs(best[1] - w / 2) - 1:
+            best = run, x, int(at[n]), int(at[n + 1] - 1)
+    _, x, y0, y1 = best
+    line = b.sum(1) > 1                        # 글줄 가운데를 자르지 않게 빈 줄로 물러선다
+    while y0 > 0 and y0 < y1 and line[y0]:
+        y0 += 1
+    while y1 < h and y1 > y0 and line[y1 - 1]:
+        y1 -= 1
+    if y1 - y0 < 0.15 * h:
+        return []
+    rows = lambda z: int((np.diff((z.sum(1) > 0).astype(int)) == 1).sum())
+    L, M = b[y0:y1, :x], b[y0:y1, x + wide:]
+    if min(L.sum(), M.sum()) < 0.25 * (L.sum() + M.sum()) or min(rows(L), rows(M)) < 9:
+        return []
+    band = ~b[y0:y1].any(0)                    # 띠의 한가운데를 자른다
+    s = e = x + wide // 2
+    while s > 0 and band[s - 1]:
+        s -= 1
+    while e < w - 1 and band[e + 1]:
+        e += 1
+    m, W, H = (s + e) * 2 if e > s else (x + wide // 2) * 4, im.width, im.height
+    top, low = b[:y0].sum() > 40, b[y1:].sum() > 40
+    y0, y1 = y0 * 4 if top else 0, y1 * 4 if low else H
+    return ([(0, 0, W, y0)] if top else []) + [(0, y0, m, y1), (m, y0, W, y1)] + ([(0, y1, W, H)] if low else [])
+
+
+def plan(im, deep=0):
+    """한 장을 어떻게 세우고 나눌지: [[일, …], …]. 일은 ('돌리기', 각도)나 ('자르기', 왼, 위, 오른, 아래)이고 자리는 300dpi다"""
+    a = tilt(im)
+    first = [("돌리기", a)] if a else []
+    im = work(im, first)
+    C = halves(im) if deep < 2 else []
+    return [first + [("자르기", *c), *r] for c in C for r in plan(work(im, [("자르기", *c)]), deep + 1)] if C else [first]
+
+
+def work(im, ops, k=1):
+    from PIL import Image
+    for o in ops:
+        im = im.rotate(o[1], resample=Image.BICUBIC, fillcolor=250) if o[0] == "돌리기" else im.crop(tuple(int(v * k) for v in o[1:]))
+    return im
+
+
+def move(w, size, ops):
+    """글자 층의 낱말을 세운 쪽의 자리로 옮긴다. 잘려 나갔으면 None"""
+    x, y, (W, H) = (w[2] + w[4]) / 2, (w[3] + w[5]) / 2, size
+    for o in ops:
+        if o[0] == "돌리기":
+            a, p, q = math.radians(o[1]), x - W / 2, y - H / 2
+            x, y = W / 2 + p * math.cos(a) + q * math.sin(a), H / 2 - p * math.sin(a) + q * math.cos(a)
+        else:
+            if not (o[1] <= x < o[3] and o[2] <= y < o[4]):
+                return None
+            x, y, W, H = x - o[1], y - o[2], o[3] - o[1], o[4] - o[2]
+    p, q = (w[4] - w[2]) / 2, (w[5] - w[3]) / 2
+    return [*w[:2], round(x - p), round(y - q), round(x + p), round(y + q)]
+
+
+def raw(pdf, i, dpi=DPI):
     import pymupdf
     from PIL import Image
     with pymupdf.open(pdf) as d:
-        p = d[i - 1].get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
-        W = [[nfc(w[4]), 90, *(round(v * DPI / 72) for v in w[:4]), w[5], w[6]] for w in d[i - 1].get_text("words")]
-    L = collections.OrderedDict()
-    for w in W:
-        L.setdefault((w[6], w[7]), []).append(w[:6])
-    return Image.frombytes("L", (p.width, p.height), p.samples), [sorted(l, key=lambda w: w[2]) for l in L.values()]
+        p = d[i - 1].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+        W = d[i - 1].get_text("words") if dpi == DPI else ()
+    return flat(Image.frombytes("L", (p.width, p.height), p.samples)), W
+
+
+def picture(pdf, i):
+    """한 장을 세우고 나눈 것: [(그림, 글자 층의 줄들, 한 일)]"""
+    im, W = raw(pdf, i)
+    out = []
+    for ops in plan(im):
+        L = collections.OrderedDict()
+        for w in W:
+            m = move([nfc(w[4]), 90, *(round(v * DPI / 72) for v in w[:4])], im.size, ops)
+            if m:
+                L.setdefault((w[5], w[6]), []).append(m)
+        out.append((work(im, ops), [sorted(l, key=lambda w: w[2]) for l in L.values()], ops))
+    return out
 
 
 def read_page(pdf, i, lang, langs, D):
-    """한 쪽을 여러 번 읽어 확인/읽기/s0012.json에 적는다"""
-    from PIL import Image, ImageOps, ImageFilter
-    f = os.path.join(READ, f"s{i:04d}.json")
+    """한 쪽을 여러 번 읽어 확인/읽기/q0012.json에 적는다. 펼친 면이나 여러 단이면 나눈 것마다 하나씩이다"""
+    f = os.path.join(READ, f"q{i:04d}.json")
     if os.path.exists(f):
         return json.loads(T.read(f))
-    im, layer = picture(pdf, i)
+    r = [read_part(pdf, i, *x, lang, langs, D) for x in picture(pdf, i)]
+    T.write(f + ".새것", json.dumps(r, ensure_ascii=False))
+    os.replace(f + ".새것", f)
+    return r
+
+
+def read_part(pdf, i, im, layer, ops, lang, langs, D):
+    from PIL import Image, ImageOps, ImageFilter
     B = boxes(tess(im, langs, 4, DPI, "tsv"))
     half = im.resize((int(im.width * 0.8), int(im.height * 0.8)), Image.LANCZOS)
     C = boxes(tess(half, langs, 4, 240, "-c", "thresholding_method=2", "tsv"), 0.8)
@@ -247,23 +367,17 @@ def read_page(pdf, i, lang, langs, D):
                     z = ImageOps.autocontrast(z.filter(ImageFilter.GaussianBlur(1))) if soft else z
                     got.append(nfc(" ".join(tess(ImageOps.expand(z, 20, 255 if not soft else 245), "grc", 7, int(DPI * k)).split())))
                 extra.append([n, a, b, got])
-    r = dict(size=im.size, layer=good, A=A, L=L, C=C, greek=extra, num=numbers(pdf, i, L), ink=ink(im, [w for X in (A, L) for l in X for w in l]))
-    T.write(f + ".새것", json.dumps(r, ensure_ascii=False))
-    os.replace(f + ".새것", f)
-    return r
+    return dict(ops=ops, size=im.size, layer=good, A=A, L=L, C=C, greek=extra, num=numbers(pdf, i, L, ops), ink=ink(im, [w for X in (A, L) for l in X for w in l]))
 
 
-def numbers(pdf, i, L):
+def numbers(pdf, i, L, ops=()):
     """숫자가 든 낱말을 두 배로 떠서 따로 읽는다: [[줄, 자리, 읽은 것, 8로 읽힌 글자가 3처럼 왼쪽이 뚫렸나]]. 옛 굵은 활자의 3은 몇 번을 읽어도 8로 나온다"""
     import numpy as np
-    import pymupdf
-    from PIL import Image, ImageOps
+    from PIL import ImageOps
     at = [(n, j) for n, l in enumerate(L) for j, w in enumerate(l) if re.search(r"\d", w[0])]
     if not at:
         return []
-    with pymupdf.open(pdf) as d:
-        p = d[i - 1].get_pixmap(dpi=DPI * 2, colorspace=pymupdf.csGRAY)
-    im, out = Image.frombytes("L", (p.width, p.height), p.samples), []
+    im, out = work(raw(pdf, i, DPI * 2)[0], ops, 2), []
     for n, j in at:
         w = L[n][j]
         c = im.crop((w[2] * 2 - 10, w[3] * 2 - 8, w[4] * 2 + 10, w[5] * 2 + 8))
@@ -523,6 +637,17 @@ def odd(w, l):
     return x > 1.9 * e * R[len(R) // 2] and x > 60
 
 
+def mixed(L):
+    """여러 줄이 같은 자리에서 넓게 끊겨 있나. 나누지 못한 단이 섞였을 때 그렇다"""
+    at = collections.Counter()
+    for l in L:
+        g = [(b[2] - a[4], (a[4] + b[2]) // 2) for a, b in zip(l, l[1:])]
+        if len(g) > 4:
+            m = sorted(x for x, _ in g)[len(g) // 2]
+            at.update({x // 24 + d for w, x in g if w > max(34, 2.2 * m) for d in (0, 1)})
+    return max(at.values(), default=0) >= 9
+
+
 # ───────── 그림 ─────────
 def sheets(pdf, R):
     """볼 자리를 잘라 번호를 붙이고 여러 칸으로 모은다. 읽을 것 밑에 붉은 줄을 긋는다"""
@@ -539,7 +664,7 @@ def sheets(pdf, R):
         for r in R[s:s + 60]:
             if r["p"] not in keep:
                 keep.clear()
-                keep[r["p"]] = picture(pdf, r["p"])[0]
+                keep[r["p"]] = work(raw(pdf, r["쪽"])[0], r["ops"])
             x0, y0, x1, y1 = r["box"]
             a, b = r["near"]
             a, b = max(a, x0 - 420), min(b, x1 + 420)
@@ -585,6 +710,7 @@ def cmd_read(a):
             if time.time() - begin > a.seconds:
                 sys.exit(f"{len(todo)}쪽 가운데 {k}쪽을 읽고 시간이 다 되어 멈췄다. 같은 명령을 다시 돌리면 이어서 읽는다.")
             P.update(zip(todo[k:k + 8], ex.map(lambda i: read_page(a.pdf, i, lang and E.TESS[lang], langs, D), todo[k:k + 8])))
+    P = {(i, k): p for i, r in P.items() for k, p in enumerate(r)}
     low = lambda p, l: mid(l[0]) > 0.92 * p["size"][1] and l[0][2] > 0.35 * p["size"][0]
     for p in P.values():                       # 쪽마다 맨 아래 같은 데 찍힌 짧은 줄은 상표다. 먹 검사에는 이미 쓴 뒤다
         keep = [n for n, l in enumerate(p["L"]) if not (low(p, l) and sum(any(low(q, m) and abs(mid(m[0]) - mid(l[0])) < 45 for m in q["L"] if m) for q in P.values()) > max(3, 0.15 * len(P)))]
@@ -596,7 +722,7 @@ def cmd_read(a):
     same = collections.Counter((b[0] // 12, b[1] // 12) for p in P.values() for b in p["ink"])          # 쪽마다 같은 데 있는 먹은 도장이나 상표다
     R, text, old = [], [], {}
     stat = collections.Counter()
-    for i, p in sorted(P.items()):
+    for (i, part), p in sorted(P.items()):
         L, lines = p["L"], []
         gw, cover = greek_words(p, D)
         ends = [(w, n, j) for n, l in enumerate(L) for j, w in enumerate(l)]
@@ -634,7 +760,7 @@ def cmd_read(a):
             if n == 0 and mid(l[0]) < 0.1 * p["size"][1] and re.search(r"\d", l[0][0] + l[-1][0]):          # 쪽 머리글은 원문에 들지 않으니 보지 않는다
                 out = {j: (v[0], "") for j, v in out.items()}
             def spot(box, why, t, j0, j1):
-                R.append({"모두 같게": "예" if j0 <= j1 and all((n, q) in alike for q in range(j0, j1 + 1)) else "", "번호": len(R) + 1, "쪽": i, "p": i, "까닭": why, "읽은 것": t, "그림": "", "box": box, "near": (min(box[0], l[j0 - 1][2] if j0 > 0 else box[0] - 25), max(box[2], l[j1 + 1][4] if j1 + 1 < len(l) else box[2] + 25))})
+                R.append({"모두 같게": "예" if j0 <= j1 and all((n, q) in alike for q in range(j0, j1 + 1)) else "", "번호": len(R) + 1, "쪽": i, "p": (i, part), "ops": p["ops"], "까닭": why, "읽은 것": t, "그림": "", "box": box, "near": (min(box[0], l[j0 - 1][2] if j0 > 0 else box[0] - 25), max(box[2], l[j1 + 1][4] if j1 + 1 < len(l) else box[2] + 25))})
                 z.append(f"⟦{len(R)}:{t}⟧")
             for b in add.get((n, -1), ()):
                 spot(b, "안 읽힌 먹", "", 0, -1)
@@ -656,7 +782,10 @@ def cmd_read(a):
             s_ = " ".join(z)
             if not re.fullmatch(r"\W*(Digitized by|Google|\W)+", s_):
                 lines.append(s_)
-        text.append(f"[PDF {i}쪽]\n" + "\n".join(lines))
+        if part:
+            text[-1] += "\n[나눈 데]\n" + "\n".join(lines)
+        else:
+            text.append(f"[PDF {i}쪽]\n" + "\n".join(lines))
     used = {int(m.group(1)) for t in text for m in MARK.finditer(t)}
     R = [r for r in R if r["번호"] in used]
     old = {(r["쪽"], r["까닭"], r["읽은 것"]) for r in table()} if os.path.exists(ROWS) else None
@@ -670,7 +799,13 @@ def cmd_read(a):
         w.writeheader()
         w.writerows(R)
     G = stat["그리스어", True] + stat["그리스어", False]
-    print(f"{len(P)}쪽: 로마자 낱말 {stat['로마자', True] + stat['로마자', False]:,}개, 그리스어 낱말 {G:,}개" + (f"(그대로 쓰는 것 {stat['그리스어', True] / G:.0%})" if G else "") + f". 볼 자리 {len(R)}곳, 그림 {n}장")
+    cut = sorted({i for i, k in P if k})
+    if cut:
+        print(f"{len(cut)}쪽은 펼친 면이나 여러 단이라 나누어 읽었다. 쪽글의 [나눈 데]가 그 자리다. 단이면 지우고 잇고, 펼친 면이면 거기서 인쇄된 쪽이 바뀐다. 표를 단으로 잘못 나눈 데가 없는지 본다: PDF " + ", ".join(map(str, cut[:40])) + ("쪽" if len(cut) < 41 else "쪽 …"))
+    odd_ = sorted({i for (i, _), p in P.items() if mixed(p["L"])})
+    if odd_:
+        print("단이 섞였거나 표일 수 있다. 그 쪽을 그림으로 떠서 쪽글의 차례와 견준다: PDF " + ", ".join(map(str, odd_[:40])) + "쪽")
+    print(f"{len({i for i, _ in P})}쪽: 로마자 낱말 {stat['로마자', True] + stat['로마자', False]:,}개, 그리스어 낱말 {G:,}개" + (f"(그대로 쓰는 것 {stat['그리스어', True] / G:.0%})" if G else "") + f". 볼 자리 {len(R)}곳, 그림 {n}장")
     print("  " + ", ".join(f"{k} {v}" for k, v in collections.Counter(r["까닭"] for r in R).most_common()))
     print(f"쪽글: {TEXT}" + (f". 그림 {OUT}/의심_01.png–{n:02d}.png를 보고 {ANSWER}에 답을 적은 뒤 python3 scan.py fix를 돌린다." if R else ". 볼 자리가 없다."))
 
