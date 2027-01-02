@@ -2484,7 +2484,7 @@ def _(s):
     out, d, r = packed(b, s)
     if b.code:
         return out
-    ed = lambda t: int(re.search(r"^판: \S+\.(\d+)", t, re.M).group(1))
+    ed = lambda t: int(re.search(r"^판: \S+?\.(\d+)", t, re.M).group(1))
     z = [f for f in os.listdir(os.path.join(b.dir, "결산")) if f.endswith(".skill")]
     inside = zipfile.ZipFile(os.path.join(b.dir, "결산", z[0])).namelist() if z else []
     kept = all(open(os.path.join(s, f), encoding="utf-8").read() == t for f, t in was.items())
@@ -2583,6 +2583,92 @@ def trial(skill, only):
         print(".", end="", file=sys.stderr, flush=True)
     print(file=sys.stderr)
     return R
+
+
+# ───────── 19.1판에서 더한 것 ─────────
+def folk(s, both=True):
+    """nation과 people이 모두 ‘민족’이 된 책"""
+    EN = ["The nation guards its border with care.", "A people keeps its songs for a long time.", "The people of the valley speak slowly.", "Every people tells of its first winter.",
+          "The scribe copied the letter twice.", "The river froze before the envoys came.", "No witness saw the seal."]
+    KO = ["그 민족은 국경을 조심스레 지킨다.", "한 민족은 오래도록 제 노래를 간직한다.", "골짜기의 민족은 느리게 말한다.", "모든 민족이 저의 첫 겨울을 이야기한다.",
+          "서기는 그 편지를 두 번 베꼈다.", "사신들이 오기 전에 강이 얼었다.", "그 인장을 본 증인은 없다."]
+    if both:
+        EN, KO = EN + ["For this author a nation has laws, while a people has only memory."], KO + ["이 저자에게 민족은 법이 있지만, 민족에게는 기억만 있다."]
+    b = Book(s, [("[p. 1]\n\n" + "\n\n".join(EN), "[p. 1]\n\n" + "\n\n".join(KO))])
+    b.write("작업/용어집_01.tsv", HEAD + "nation\t\t민족\t용어\t\t관용\t\t\n")
+    return b
+
+
+@case("일관성: 서로 다른 원어가 우리말 하나로 뭉친 것을 찾고, 함께 나오는 자리를 알린다")
+def _(s):
+    out = folk(s).run("tool.py consistency")
+    hits = [l for l in out.split("\n") if l.startswith("뭉친 번역어 ")]
+    return hurt(out, len(hits) == 1 and "‘민족’" in hits[0] and "people" in hits[0] and "u01 1쪽" in hits[0])
+
+
+@case("일관성: 용어집이 두 말에 같은 번역어를 준 것도 알리되, 한 문단에 함께 나오지 않는 말은 내지 않는다")
+def _(s):
+    b = folk(s)
+    b.write("작업/용어집_02.tsv", HEAD + "nation\t\t민족\t용어\t\t관용\t\t\npeople\t\t민족\t용어\t\t관용\t\t\n")
+    one, two = b.run("tool.py consistency"), folk(s, False).run("tool.py consistency")
+    return hurt(one + two, "용어집에서 people에도 쓴다" in one and "뭉친 번역어의 후보 0개" in two)
+
+
+def paced(s, *more, chars=600000):
+    b = Book(s, [("[p. 1]\n\n" + E[1], "[p. 1]\n\n" + K[1])])
+    vol = dict(file="x", pages=1, mode="", lang="en", body_pages=100, chars=chars, skipped_index_pages=0, skipped_bibliography_chars=0)
+    b.write("견적/세기.json", json.dumps(dict(volumes=[vol], chars=chars, body_pages=100, lang="en", small_share=0, other_share=0, sentence_words=20, read_quality=1, rescan=False, notes=[])))
+    b.run("estimate.py plan --density 2 --plan pro " + " ".join(more))
+    return b, lambda: json.loads(b.read("견적/설정_%02d.json" % max(int(f[3:5]) for f in os.listdir(os.path.join(b.dir, "견적")) if re.fullmatch(r"설정_\d+\.json", unicodedata.normalize("NFC", f)))))
+
+
+@case("간격: 기본은 4시간 간격이고, 한도가 모자라도 간격은 그대로 두고 옮기는 양만 줄인다")
+def _(s):
+    b, now = paced(s)
+    first = now()
+    b.run("estimate.py pilot --chars 60000 --second 9 --weekly 0 60")          # 세 단위에 한 주 치의 60%가 들었다
+    x = now()
+    n = x["run"]["units_per_run"]
+    turns = [int(b.run(f"estimate.py turn --index {i}")) for i in range(16)]
+    return hurt(str((first["run"], x["run"], turns)), first["mode"] == x["mode"] == "간격" and first["run"]["every_hours"] == x["run"]["every_hours"] == 4 and n < 0.5 and sum(turns) == 16 * n and "한 단위를" in b.read("견적/견적서.md"))
+
+
+@case("간격: 말한 대로 8시간이나 쉬지 않는 것으로 시작하고, 하던 책도 바꾼다")
+def _(s):
+    b, now = paced(s, "--every", "8")
+    got = [(now()["run"]["mode"], now()["run"]["every_hours"])]
+    for more in ("--mode 이어서", "--every 6", "--every 12"):
+        b.run("estimate.py pace " + more)
+        got.append((now()["run"]["mode"], now()["run"]["every_hours"]))
+    b.run("estimate.py recheck --chars 20000 --units 1 --escaped 0")
+    got.append((now()["run"]["mode"], now()["run"]["every_hours"]))
+    c, other = paced(s, "--mode", "이어서")
+    got.append((other()["run"]["mode"], other()["run"]["every_hours"]))
+    return hurt(str(got), got == [("간격", 8), ("이어서", 1), ("간격", 6), ("간격", 12), ("간격", 12), ("이어서", 1)])
+
+
+@case("간격: 회차를 이어 갈지는 그 책의 설정을 따른다. 본보기의 기본값이 바뀌어도 하던 책은 그대로다")
+def _(s):
+    t = open(os.path.join(s, "assets", "run.md"), encoding="utf-8").read()
+    part = t[t.index("## 4. 이어 가기"):t.index("## 맡기는 말")]
+    return hurt(part, "`mode`" in part and "설정_NN.json" in part)
+
+
+@case("검수: 맡기는 말에 실제로 틀렸던 보기가 둘 있고, 고침의 꼴이 도구가 읽는 꼴과 같다")
+def _(s):
+    t = open(os.path.join(s, "assets", "run.md"), encoding="utf-8").read()
+    part = t[t.index("### 검수자"):]
+    got = re.findall(r"원문: (.+)\n\s*원고: (.+)\n\s*(\{.+\})", part)
+    ok = [x["old"] and o.count(x["old"]) == 1 and x["source"] in e and x["new"] != x["old"] and x["kind"] in ("누락", "관계", "부정과 유보", "오역", "용어", "인용", "역주", "우리말") and x["meaning"] is True for e, o, j in got for x in [json.loads(j)]]
+    return hurt(str(got), len(ok) == 2 and all(ok))
+
+
+@case("결산: 19판 다음도, 19.1판 다음도 20판이다")
+def _(s):
+    t = open(os.path.join(s, "scripts", "settle.py"), encoding="utf-8").read()
+    m = re.search(r'nxt = (f"\{day\}[^\n#]*)', t)
+    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1")]
+    return hurt(str(got), got == ["2027-01-03.20"] * 2)
 
 
 def main():

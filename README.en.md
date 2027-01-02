@@ -37,6 +37,18 @@ Claude first measures the book and estimates how long it will take. It then asks
 
 The resume file is a single zip containing all the work done so far. If the chat ends or you hit a limit, upload that file and the book's PDF to a new chat and say "이어서 번역해 줘" ("Continue the translation"). You only need to keep the most recent one.
 
+### Schedule
+
+By default the scheduled task runs every 4 hours, that is, 6 times a day around the clock. If your usage limit runs short, the interval stays the same and each run translates less. Some runs may therefore translate nothing and simply wait.
+
+To change this, say so when you start the book. You can also change it partway through.
+
+> 8시간 간격으로 해 줘. ("Run it every 8 hours.")
+
+> 쉬지 않고 이어서 해 줘. ("Keep going without a break.")
+
+Working without a break finishes sooner, but the book will use up nearly all of your limit in the meantime. If the working folder is on your own computer, the computer has to be on. With a resume file, nothing runs on a schedule.
+
 ## The full process
 
 ### Preparation
@@ -75,7 +87,7 @@ A new agent reviews the draft. It first reads only the translation and summarize
 
 #### 8\. First edit
 
-Once a chapter is complete, an editor agent reads the whole chapter straight through, as a reader would. It checks whether the opening claim carries through to the end, whether the same concept is rendered the same way throughout, and whether the author's voice comes through. When something seems off, it checks the original before making a change. If an error keeps recurring, it adds a rule to the guidelines to prevent it from the next chapter on.
+Once a chapter is complete, an editor agent reads the whole chapter straight through, as a reader would. It checks whether the opening claim carries through to the end, whether the same concept is rendered the same way throughout, whether two concepts the author distinguishes have been merged into one Korean word, and whether the author's voice comes through. When something seems off, it checks the original before making a change. If an error keeps recurring, it adds a rule to the guidelines to prevent it from the next chapter on.
 
 #### 9\. Second edit
 

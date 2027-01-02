@@ -486,7 +486,7 @@ def cmd_pack(a):
 
     ed = lambda t: re.search(r"^판: (\S+)", t, re.M).group(1)
     now = ed(T.read(os.path.join(s, "SKILL.md")))
-    nxt = f"{day}.{int(now.rsplit('.', 1)[1]) + 1}"
+    nxt = f"{day}.{int(now.split('.')[1]) + 1}"          # 19판이든 19.1판이든 다음은 20판이다
     for f, x, y in (("SKILL.md", f"판: {now}", f"판: {nxt}"), (os.path.join("scripts", "tool.py"), f'EDITION = "{now}"', f'EDITION = "{nxt}"')):
         t = T.read(os.path.join(d, f))
         if x not in t:

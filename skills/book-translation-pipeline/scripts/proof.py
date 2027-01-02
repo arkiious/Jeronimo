@@ -3,6 +3,7 @@
 """누락과 형식(check), 교정할 만한 곳(proof), 성서 인용 목록(bible), 핵심어의 용례(uses), 고침 대조(compare), 번역어의 일관성(consistency), 출간 판정의 표본(sample), 두 검수 견주기(duel), 확인하지 않은 것(unsure), 원문과 번역을 나란히 놓은 조각(side), 통독의 길잡이(hints).
 이 파일을 바로 돌리지 않고 `python3 tool.py proof`처럼 부른다."""
 import difflib
+import itertools
 import json
 import os
 import random
@@ -561,6 +562,9 @@ def cmd_duel(a):
 BEND = re.compile(r"(?:하게|하|되|시키|한|할|된|될|스러운|스럽|로운|롭)$")       # ‘-적’은 떼지 않는다. ‘구성적’을 ‘구성’으로 줄이면 다른 말까지 있는 것으로 친다
 
 
+MERGED = 4          # 이만큼은 뭉쳐야 후보로 낸다
+
+
 def forms(r):
     """번역어가 글에 나타날 수 있는 꼴. 이름은 두 번째부터 성만 적으므로 끝마디를, 활용하는 말은 줄기를 더한다.
     ‘정치적인 것’처럼 ‘것’으로 끝나는 말은 그 꼴이 곧 개념이라 줄이지 않는다. ‘정치’만 있어도 있다고 치면 둘이 섞인 것을 놓친다."""
@@ -592,6 +596,67 @@ def cmd_consistency(a):
             print(f"{keys(r)[0]} → {r['번역어']}: 원문에는 나오는데 번역어가 보이지 않는 단위 "
                   + " ".join(u + (f"({'·'.join(w[:3])}{'…' if len(w) > 3 else ''}쪽)" if (w := where(u)) else "") for u in miss))
     print(f"후보 {n}개. 그 자리의 원문을 보고, 뜻이 같은데 다르게 옮겼으면 맞춘다. 문맥이 달라 다르게 옮긴 것은 둔다.")
+    B = [x for x in blends(U) if not a.units or {u for u, _ in x[5]} & set(a.units)]
+    for ko, own, w, k, m, at in B:
+        here = list(dict.fromkeys(f"{u} {p}" for u, p in at if not a.units or u in a.units))
+        print(f"뭉친 번역어 ‘{ko}’: {own}에 쓰는 말인데 " + (f"{w}에도 쓰인 듯하다({w} {m}번 가운데 {k}번쯤)" if k else f"용어집에서 {w}에도 쓴다") + ". 두 말이 함께 나오는 데 " + ", ".join(here[:8]) + (f" 밖에 {len(here) - 8}곳" if len(here) > 8 else ""))
+    print(f"뭉친 번역어의 후보 {len(B)}개." + (" 적힌 자리에서 저자가 두 말을 가르는지 본다. 가르는데 우리말이 하나면 나누어 옮기고, 뜻의 차이 없이 번갈아 쓴 말이면 둔다." if B else ""))
+
+
+def blends(U):
+    """서로 다른 원어가 우리말 하나로 뭉친 후보: [(번역어, 본디 원어, 뭉친 원어, 뭉친 수, 그 말의 수, [(단위, 자리)])].
+    번역어가 제 원어보다 많이 나온 문단을 모으고, 그 남는 수를 함께 오르내리며 채우는 다른 원어를 찾는다. 두 말이 한 문단에 함께 나온 적이 없으면 헷갈릴 일이 적어 뺀다."""
+    base = lambda w: w[:-3] + "y" if w.endswith("ies") and len(w) > 4 else re.sub(r"(?<=[^su])s$", "", w)
+    words = lambda t: [base(w) for w in re.findall(r"[^\W\d_]{3,}", t.lower()) if w not in STOP]
+    kin = lambda w, K: w in K or len(w) > 4 and any(len(k) > 4 and w[:5] == k[:5] for k in K)          # culture와 cultural은 한 말로 센다
+    P = [(u, at, words(plain(b)), plain(re.sub(r"\([^()]*\)", "", TN.sub("", d)))) for u in U for at, b, d in aligned(source(u)["text"], U[u])]
+    raw = [plain(b) for u in U for _, b, _ in aligned(source(u)["text"], U[u])]
+    W, by, out = [Counter(p[2]) for p in P], {}, []
+    tot = sum(W, Counter())
+    rows = {}
+    for r in glossary()[1]:
+        if (r.get("종류") or "용어") == "용어":
+            for ko in korean(r):
+                rows.setdefault(ko, []).append(keys(r))
+                if re.fullmatch(r"[가-힣]{2,}", ko):
+                    by.setdefault(ko, []).extend(keys(r))
+    for ko, R in rows.items():          # 용어집이 처음부터 한 번역어를 나누어 준 말
+        for x, y in itertools.combinations(R, 2):
+            at = [p[:2] for p, b in zip(P, raw) if any(hit(k, b) for k in x) and any(hit(k, b) for k in y)] if x and y and not set(x) & set(y) else []
+            if at:
+                out.append((ko, x[0], y[0], 0, 0, at))
+    for ko, K in by.items():
+        one, near = {base(k.lower()) for k in K if re.fullmatch(r"[^\W\d_]{3,}", k)}, {w for k in K for w in words(k)}
+        if not one:
+            continue
+        mine = {w for w in tot if kin(w, one)}
+        own = [sum(x[w] for w in mine if w in x) for x in W]
+        over = [max(0, p[3].count(ko) - n) for p, n in zip(P, own)]
+        need = sum(over)
+        while sum(over) >= MERGED:
+            best = None
+            hot = [(x, e) for x, e in zip(W, over) if e]
+            for w in {w for x, _ in hot for w in x}:
+                got = sum(min(e, x[w]) for x, e in hot if w in x)
+                if got < max(MERGED, need / 5) or 2 * got < tot[w] or kin(w, near) or best and got <= best[0]:
+                    continue
+                at = [i for i, e in enumerate(over) if e and W[i][w] and own[i]]
+                if at and together(over, [x[w] for x in W]) >= 0.5:
+                    best = got, w, at
+            if not best:
+                break
+            got, w, at = best
+            out.append((ko, "·".join(sorted(one)), w, got, tot[w], [P[i][:2] for i in at]))
+            over = [max(0, e - x[w]) for e, x in zip(over, W)]          # 남은 것이 있으면 또 다른 말을 찾는다
+            near.add(w)
+    return sorted(out, key=lambda x: -x[3])
+
+
+def together(x, y):
+    """두 수가 함께 오르내리는 정도(상관계수)"""
+    a, b = sum(x) / len(x), sum(y) / len(y)
+    s = (sum((i - a) ** 2 for i in x) * sum((j - b) ** 2 for j in y)) ** 0.5
+    return sum((i - a) * (j - b) for i, j in zip(x, y)) / s if s else 0
 
 
 # ───────── 확인하지 않은 것 ─────────

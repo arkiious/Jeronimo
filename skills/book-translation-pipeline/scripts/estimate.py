@@ -8,6 +8,7 @@
   pilot   --duel                        시험 번역으로 잰 값을 넣어 검수의 노력 단계, 검수 횟수, 단위 크기를 확정한다
   turn                                  이번 회차에 옮길 단위 수
   recheck --chars N --units N --escaped M …   한 장이 끝날 때마다 다시 잰다
+  pace    --every 8 | --mode 이어서      하던 책의 예약 간격을 바꾼다
   statusline                            상태 줄에 걸어 두면 사용률을 파일로 남긴다(환경.md의 ‘사용량 재기’)
 
 설정은 덮어쓰지 않는다. 값이 바뀔 때마다 다음 번호로 적고, 늘 번호가 가장 큰 것을 쓴다.
@@ -36,9 +37,8 @@ COST = {k: (lambda k, a=a, b=b: a + b * k) for k, (a, b) in (("translate", ENV["
 PLANS = ENV["요금제"]
 PER_MINUTE = ENV["일한 1분에 드는 값"]      # 사용률도 토큰도 모를 때만 쓴다
 PRICE = dict(zip(("input", "cache_write", "cache_read", "output"), (ENV["토큰 100만 개의 값"][k] for k in ("입력", "캐시 쓰기", "캐시 읽기", "출력"))))
-INTERVALS = (4, 6, 8, 12, 24)           # 예약 간격(시간). 한도가 모자라면 뒤로 늘린다
-SHARES = (0.25, 0.5, 1, 1.5, 2, 2.5, 3) # 한 회차에 옮기는 단위 수
-SLACK = 1.1                             # 남겨 두기로 한 몫을 이만큼까지는 넘겨도 된다. 간격이 띄엄띄엄이라 조금 모자란다고 한 칸 늘리면 며칠이 더 걸린다
+SHARES = (0.125, 0.25, 0.5, 1, 1.5, 2, 2.5, 3) # 한 회차에 옮기는 단위 수
+SLACK = 1.1                             # 남겨 두기로 한 몫을 이만큼까지는 넘겨도 된다. 옮기는 양이 띄엄띄엄이라 조금 모자란다고 한 칸 줄이면 며칠이 더 걸린다
 BATCH = 5                               # 편집자가 한 번에 이어 읽는 단위 수
 GAP, TWICE = 3, 2                       # 시험 번역에서 높은 단계의 검수가 이만큼 더, 그리고 이 배로 더 잡아야 높은 단계로 간다
 PILOT_UNITS = 3                         # 시험 번역의 단위 수. 책 첫머리의 진짜 단위라 버리는 것이 없다
@@ -306,15 +306,13 @@ def difficulty(c, density):
     return sum(pts.values()), pts
 
 
-def layout(chars, unit, reviews, passes, week, gaps, scale, volumes, measured=None, windows=None):
-    """한 주 예산 안에서 예약 간격과 회차당 단위 수를 고른다. 단위 수 1.5는 하나와 둘을 번갈아 한다는 뜻이다.
+def layout(chars, unit, reviews, passes, week, gap, scale, volumes, measured=None, windows=None):
+    """정해진 간격에서 한 주 예산에 맞는 회차당 단위 수를 고른다. 한도가 모자라도 간격은 늘리지 않고 옮기는 양을 줄인다. 단위 수 1.5는 하나와 둘을 번갈아 한다는 뜻이다.
     windows(한 주가 다섯 시간 한도 몇 번 치인가)를 주면 쉬지 않고 이어 가는 것으로 셈한다."""
     k = unit / 1000
     per_unit = measured or scale * (COST["translate"](k) + reviews * COST["review"](k))
     edit = scale * COST["edit"](k * BATCH)
-    fits = lambda g: max((n for n in SHARES if n <= SLACK * week / per_unit * g / 168), default=SHARES[0])
-    gap = next((g for g in gaps if fits(g) >= 1), gaps[-1])
-    n = fits(gap)
+    n = max((n for n in SHARES if n <= SLACK * week / per_unit * gap / 168), default=SHARES[0])
     units = math.ceil(chars / unit)
     runs_t = math.ceil(units / n)
     groups = math.ceil(units / BATCH)
@@ -332,7 +330,7 @@ def layout(chars, unit, reviews, passes, week, gaps, scale, volumes, measured=No
 
 
 def share_text(n):
-    return {0.25: "네 회차에 한 단위를", 0.5: "두 회차에 한 단위를", 1: "한 회차에 한 단위를", 1.5: "한 회차에 하나와 둘을 번갈아", 2: "한 회차에 두 단위를", 2.5: "한 회차에 둘과 셋을 번갈아", 3: "한 회차에 세 단위를"}[n]
+    return {0.125: "여덟 회차에 한 단위를", 0.25: "네 회차에 한 단위를", 0.5: "두 회차에 한 단위를", 1: "한 회차에 한 단위를", 1.5: "한 회차에 하나와 둘을 번갈아", 2: "한 회차에 두 단위를", 2.5: "한 회차에 둘과 셋을 번갈아", 3: "한 회차에 세 단위를"}[n]
 
 
 def rnd(x):
@@ -344,10 +342,10 @@ def build(c, s):
     on = s.get("mode") == "이어서"
     week = (s.get("week_measured") or PLANS[s["plan"]][1]) * (1 - (0 if on else s["reserve"]) / 100)
     left = max(1, c["chars"] - s.get("done_chars", 0))
-    gaps = [s["every_fixed"]] if s.get("every_fixed") else [g for g in INTERVALS if g >= s["every_wish"]] or [s["every_wish"]]
+    gap = s.get("every_fixed") or s["every_wish"]
     u, r, m = s["unit"], s["reviews"], s.get("per_unit_measured")
     f = lambda unit, rev: COST["translate"](unit / 1000) + rev * COST["review"](unit / 1000)
-    mk = lambda unit, rev, ps: layout(left, unit, rev, ps, week, gaps, s.get("scale", 1.0), len(c["volumes"]), m and m * f(unit, rev) / f(u, r), (PLANS[s["plan"]][2] or 12) if on else None)
+    mk = lambda unit, rev, ps: layout(left, unit, rev, ps, week, gap, s.get("scale", 1.0), len(c["volumes"]), m and m * f(unit, rev) / f(u, r), (PLANS[s["plan"]][2] or 12) if on else None)
     opts = {s["choice"]: mk(u, r, s["passes"])}
     if s["state"] == "어림" and s["choice"] == "권장":
         opts["꼼꼼히"], opts["빠르게"] = mk(rnd(u * .8), 2, 2), mk(rnd(u * 1.25), 1, 2)
@@ -564,6 +562,17 @@ def cmd_pilot(a):
     print("예약 간격은 %d시간으로 만든다." % s["run"]["every_hours"])
 
 
+def cmd_pace(a):
+    """하던 책의 간격을 바꾼다. 잰 값은 그대로 두고 설정만 새 번호로 적는다."""
+    out = Path(a.out); c, s = load(out)
+    s["mode"] = "이어서" if a.mode == "이어서" else "간격"
+    s.pop("every_fixed", None)
+    if a.every:
+        s["every_wish"] = a.every
+    save(out, c, s)
+    print("예약 간격을 %d시간으로 고친다." % s["run"]["every_hours"])
+
+
 def retune(s, unit, reviews):
     if s.get("per_unit_measured") and (unit, reviews) != (s["unit"], s["reviews"]):
         f = lambda u, r: COST["translate"](u / 1000) + r * COST["review"](u / 1000)
@@ -594,8 +603,9 @@ def main():
     q = p.add_subparsers(dest="cmd", required=True)
     x = q.add_parser("count"); x.add_argument("pdf", nargs="+"); x.add_argument("--lang", choices=tuple(NAMES)); x.add_argument("--ocr-pages", type=int, default=24)
     x = q.add_parser("plan"); x.add_argument("--plan", choices=["auto", *PLANS], default="auto"); x.add_argument("--density", type=int, choices=range(4), required=True, help="논증 밀도 0–3")
-    x.add_argument("--choose", choices=("권장", "꼼꼼히", "빠르게"), default="권장"); x.add_argument("--mode", choices=("이어서", "간격"), help="쉬지 않고 이어 갈지, 간격을 둘지. 주지 않으면 환경.md의 ‘진행’"); x.add_argument("--every", type=int, default=4, help="바라는 예약 간격(시간)"); x.add_argument("--reserve", type=int, default=25, help="다른 일에 남겨 둘 주간 한도(%%)")
+    x.add_argument("--choose", choices=("권장", "꼼꼼히", "빠르게"), default="권장"); x.add_argument("--mode", choices=("이어서", "간격"), help="쉬지 않고 이어 갈지, 간격을 둘지. 주지 않으면 환경.md의 ‘진행’"); x.add_argument("--every", type=int, choices=range(1, 25), metavar="시간", default=ENV.get("간격", 4), help="예약 간격(시간). 주지 않으면 환경.md의 ‘간격’"); x.add_argument("--reserve", type=int, default=25, help="다른 일에 남겨 둘 주간 한도(%%)")
     q.add_parser("usage"); q.add_parser("statusline"); q.add_parser("turn").add_argument("--index", type=int, help=argparse.SUPPRESS)
+    x = q.add_parser("pace"); x.add_argument("--every", type=int, choices=range(1, 25), metavar="시간"); x.add_argument("--mode", choices=("이어서", "간격"))
     for n in ("pilot", "recheck"):
         x = q.add_parser(n); x.add_argument("--chars", type=int, required=n == "recheck", help="옮긴 원문 글자 수")
         x.add_argument("--weekly", type=float, nargs=2, metavar=("앞", "뒤")); x.add_argument("--session", type=float, nargs=2, metavar=("앞", "뒤"))
