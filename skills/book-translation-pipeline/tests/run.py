@@ -10,6 +10,7 @@
 합본 시험에는 weasyprint, pymupdf, lxml이, 견적 시험에는 거기에 poppler까지 있어야 한다. 없으면 건너뛴다.
 """
 import argparse
+import difflib
 import importlib.util
 import json
 import os
@@ -2667,8 +2668,8 @@ def _(s):
 def _(s):
     t = open(os.path.join(s, "scripts", "settle.py"), encoding="utf-8").read()
     m = re.search(r'nxt = (f"\{day\}[^\n#]*)', t)
-    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2", "2027-01-02.19.3")] + [eval(m.group(1), {"day": "2027-01-04", "now": "2027-01-02.20", "int": int})]
-    return hurt(str(got), got == ["2027-01-03.20"] * 4 + ["2027-01-04.21"])
+    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2", "2027-01-02.19.3")] + [eval(m.group(1), {"day": "2027-01-04", "now": x, "int": int}) for x in ("2027-01-02.20", "2027-01-02.21")]
+    return hurt(str(got), got == ["2027-01-03.20"] * 4 + ["2027-01-04.21", "2027-01-04.22"])
 
 
 # ───────── 19.2판에서 더한 것 ─────────
@@ -2774,7 +2775,7 @@ def _(s):
     from PIL import Image
     M, b = module(s, "scan"), Book(s, [("[p. 1]\n\nA.", None)])
     p = scanned(printed(b, "글.pdf", f"<p>{' '.join(E)}</p>"), os.path.join(b.dir, "원서.pdf"))
-    im, _w = M.picture(os.path.join(b.dir, "원서.pdf"), 1)
+    im = M.raw(os.path.join(b.dir, "원서.pdf"), 1)[0]
     L = M.boxes(M.tess(im, "eng", 4, M.DPI, "tsv"))
     W = [w for l in L for w in l]
     calm, gone = M.ink(im, W), [M.ink(im, [w for w in W if w not in l]) for l in L if len(l) > 4]
@@ -2814,6 +2815,69 @@ def _(s):
     r = lambda f: open(os.path.join(s, f), encoding="utf-8").read()
     t = r("references/setup.md")
     return hurt(t[2000:2200], "scan.py read" in t and "scan.py fix" in t and "tesseract-ocr-grc" in t and "그대로 적는다" in t and os.path.exists(os.path.join(s, "scripts", "scan.py")) and "--no-greek" in r("scripts/scan.py") and "grc" in r("scripts/estimate.py").split("def count_one")[1])
+
+
+# ───────── 21판에서 더한 것 ─────────
+def shaped(b, f, css, body, change=None):
+    """한 장짜리 PDF를 짜서 그림으로 떠 모양을 바꾼다: 바뀐 그림"""
+    import pymupdf
+    from PIL import Image
+    d = pymupdf.open(printed(b, f, f"<style>p{{margin:0 0 4pt}}{css}</style>{body}"))
+    I = []
+    for p in d:
+        x = p.get_pixmap(dpi=300, colorspace=pymupdf.csGRAY)
+        I.append(Image.frombytes("L", (x.width, x.height), x.samples))
+    return I
+
+
+def pdf_of(I, out):
+    import io
+    import pymupdf
+    d = pymupdf.open()
+    for im in I:
+        s = io.BytesIO()
+        im.save(s, "PNG")
+        p = d.new_page(width=im.width * 0.24, height=im.height * 0.24)
+        p.insert_image(p.rect, stream=s.getvalue())
+    d.save(out)
+
+
+@case("쪽글: 펼친 면, 두 단, 기운 쪽을 바로 세워 옆 줄과 섞지 않고 차례대로 읽는다")
+def _(s):
+    if not has_scan(s):
+        return "그 도구가 없다"
+    from PIL import Image
+    b = Book(s, [("[p. 1]\n\nA.", None)])
+    left, right = [" ".join(E) + " " + E[i] for i in (0, 1)], [" ".join(reversed(E)) + " " + E[i] for i in (2, 3)]
+    para_ = lambda X: "".join(f"<p>{x}</p>" for x in X)
+    one, two = shaped(b, "a.pdf", "", para_(left))[0], shaped(b, "b.pdf", "", para_(right))[0]
+    wide = Image.new("L", (one.width + two.width, one.height), 255)
+    wide.paste(one, (0, 0))
+    wide.paste(two, (one.width, 0))
+    wide.paste(20, (one.width - 15, 0, one.width + 15, one.height))          # 책등의 검은 그늘
+    cols = shaped(b, "c.pdf", ".c{column-count:2;column-gap:6mm;font-size:8pt}", f"<h3>{E[4]}</h3><div class=c>{para_(left + right[:1])}</div><p>{E[5]} {E[0]} {E[1]}</p>")[0]
+    lean = one.rotate(2, resample=Image.BICUBIC, fillcolor=255)
+    pdf_of([wide, cols, lean], os.path.join(b.dir, "원서.pdf"))
+    out = b.run("scan.py read 원서.pdf --lang en")
+    flat = lambda x: re.sub(r"[\W_]+", "", re.sub(r"\[나눈 데\]|⟦\d+:|⟧", " ", x)).lower()
+    P = [flat(x) for x in re.split(r"\[PDF \d+쪽\]", b.read("확인/쪽글.txt"))[1:]]
+    want = [flat(" ".join(left + right)), flat(" ".join([E[4]] + left + right[:1] + [E[5], E[0], E[1]])), flat(" ".join(left))]
+    near = [difflib.SequenceMatcher(None, a, c, autojunk=False).ratio() for a, c in zip(want, P)]
+    return hurt(str(near) + "".join(f" /{i}/ {a[:60]} <> {c[:60]} … {a[-60:]} <> {c[-60:]}" for i, (a, c) in enumerate(zip(want, P))), len(P) == 3 and min(near) > 0.97 and "PDF 1, 2쪽" in out)
+
+
+@case("쪽글: 멀쩡한 한 단의 쪽은 나누지 않고, 새하얀 흑백 스캔의 글자를 건드리지 않는다")
+def _(s):
+    if not has_scan(s, False):
+        return "그 도구가 없다"
+    import numpy as np
+    M, b = module(s, "scan"), Book(s, [("[p. 1]\n\nA.", None)])
+    plain = shaped(b, "a.pdf", "p{font-weight:bold}", "".join(f"<p>{' '.join(E)}</p>" for _ in range(2)))[0]
+    verse = shaped(b, "b.pdf", "", "".join(f"<p style='margin-left:{i % 5 * 6}mm'>{' '.join(E[i % len(E)].split()[:6])}</p>" for i in range(24)))[0]
+    plain = plain.point(lambda v: 255 if v > 128 else 0)
+    same = (np.asarray(M.flat(plain)) != np.asarray(plain)).mean()
+    plans = [M.plan(M.flat(x)) for x in (plain, verse)]
+    return hurt(f"{same} {plans}", same == 0 and plans == [[[]], [[]]])
 
 
 def main():
