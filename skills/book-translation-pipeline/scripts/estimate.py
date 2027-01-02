@@ -216,11 +216,13 @@ def count_one(pdf, lang, ocr_n, note):
         old = lambda s: sum(map(len, OLDSCRIPT.findall(s["text"]))) / max(1, len(LETTER.findall(s["text"])))
         extra = max(0.0, st.mean(old(s) for s in ocr.values()) - st.mean(old(s) for s in pg if s["p"] in ocr)) if ocr else 0.0
         if extra > 0.004:
-            note.append("%s: 글자 층에서 그리스어·히브리어가 깨져 있다. 원문을 만들 때 그 문자를 넣어 다시 OCR한다." % pdf.name)
+            note.append("%s: 글자 층에서 그리스어·히브리어가 깨져 있다. 원문을 만들 때 그 문자를 넣어 다시 OCR한다(scan.py read, setup.md 3의 1)." % pdf.name)
+        if ocr and "grc" not in tess_langs(src).split("+"):
+            note.append("%s: 스캔한 책인데 그리스어 판독 자료(grc)가 없어, 글자 층의 그리스어가 깨졌는지 보지 못했다. apt-get update && apt-get install -y tesseract-ocr-grc tesseract-ocr-lat를 하고 다시 센다." % pdf.name)
     else:
         pg, extra, mode = list(ocr.values()), 0.0, "OCR 표본 %d쪽" % len(ocr)
         if ocr:
-            note.append("%s: 글자 층이 %s. 원문을 만들 때 모든 쪽을 OCR한다." % (pdf.name, "깨져 있다" if has_text else "없다"))
+            note.append("%s: 글자 층이 %s. 원문을 만들 때 모든 쪽을 OCR한다(scan.py read, setup.md 3의 1)." % (pdf.name, "깨져 있다" if has_text else "없다"))
     if not pg:
         sys.exit("\n".join(note) or "셀 수 있는 쪽이 없다.")
     bib = drop_bibliography(pg, src)

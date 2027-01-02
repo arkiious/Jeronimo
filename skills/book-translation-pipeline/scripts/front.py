@@ -288,6 +288,12 @@ def cmd_cover(a):
     text = "".join(only(read(os.path.join("원문", f))) for f in sorted(os.listdir("원문")) if f.endswith(".txt"))
     skip, out, pdf, lost, scans = span(a.skip), {}, pymupdf.open(a.pdf), [], 0
     page = [[(only(l), l.strip()) for l in p.get_text().splitlines() if only(l)] for p in pdf]
+    base = os.path.join("확인", "쪽글.txt")
+    told = {}                                 # 스캔한 책은 글자 층 대신 scan.py가 만든 쪽글과 맞댄다
+    if os.path.exists(base):
+        for m in re.finditer(r"^\[PDF (\d+)쪽\]\n(.*?)(?=^\[PDF |\Z)", read(base), re.M | re.S):
+            told[int(m.group(1))] = [(only(l), l.strip()) for l in re.sub(r"⟦\d+:|⟧", "", m.group(2)).split("\n") if only(l)]
+    page = [told.get(i, P) for i, P in enumerate(page, 1)]
     often = collections.Counter(x for P in page for x in {x for x, _ in P})          # 세 쪽 넘게 되풀이되는 줄은 쪽 머리글이다
     for i, p in enumerate(pdf, 1):
         P = page[i - 1]
@@ -299,7 +305,7 @@ def cmd_cover(a):
             out.setdefault("글이 없다(빈 쪽이거나 그림이다)", []).append(i)
         elif hit < 0.5 * len(L):
             out.setdefault("원문/에 없다", []).append(i)
-        elif any(abs(pymupdf.Rect(m["bbox"]) & p.rect) > 0.85 * abs(p.rect) for m in p.get_image_info()):
+        elif i not in told and any(abs(pymupdf.Rect(m["bbox"]) & p.rect) > 0.85 * abs(p.rect) for m in p.get_image_info()):
             scans += 1                                # 스캔한 쪽은 글자 층을 믿을 수 없다. ocr.py가 본다
         else:
             lost += [(i, l) for n, (x, l) in enumerate(P) if len(x) > 11 and x not in text and often[x] < 3 and not (n in (0, len(P) - 1) and len(x) < 40)]

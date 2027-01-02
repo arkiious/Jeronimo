@@ -367,10 +367,10 @@ def korean(r):
 # ───────── 준비 ─────────
 COPY = {"assets/guidelines.md": "번역지침.md", "assets/run.md": "실행_지시문.md", "assets/edit.md": "절차_편집.md", "assets/finish.md": "절차_합본.md", "assets/settle.md": "절차_결산.md", "assets/schedule.md": "예약_지시문.md",
         "assets/environment.md": "환경.md",
-        **{f"scripts/{f}.py": f"{f}.py" for f in ("tool", "proof", "round", "estimate", "figures", "front", "typeset", "fonts", "ocr", "settle", "share", "drive")}}
+        **{f"scripts/{f}.py": f"{f}.py" for f in ("tool", "proof", "round", "estimate", "figures", "front", "typeset", "fonts", "ocr", "scan", "settle", "share", "drive")}}
 
 
-EDITION = "2027-01-02.19.3"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
+EDITION = "2027-01-02.20"          # 이 파이프라인의 판. 스킬을 고칠 때마다 SKILL.md의 것과 함께 올린다
 
 
 def cmd_start(a):
@@ -436,7 +436,7 @@ def cmd_init(a):
     if not b["앞뒤"]:
         print("확인할 것: 원문/앞뒤.txt가 없다. 책 소개, 속표지, 판권면, 필자 소개 같은 앞뒤 쪽을 front.py pull로 뽑고 init을 다시 돌린다")
     p = os.path.join("견적", "세기.json")
-    if os.path.exists(p) and not os.path.exists("확인/목록.tsv") and any(v.get("scan") or "OCR" in v.get("mode", "") for v in json.loads(read(p)).get("volumes", [])):
+    if os.path.exists(p) and not any(os.path.exists(x) for x in ("확인/목록.tsv", "확인/의심.tsv")) and any(v.get("scan") or "OCR" in v.get("mode", "") for v in json.loads(read(p)).get("volumes", [])):
         print("확인할 것: 스캔한 책인데 원문을 쪽 그림과 맞대어 보지 않았다. ocr.py check를 돌린다(setup.md 3의 7)")
     print(f"책.json: {len(U)}단위, {len(ch)}장. " + ", ".join(f"{i}. {c['이름'] or '(이름 없음)'}({c['첫 단위']})" for i, c in enumerate(ch, 1)))
     fill, blank = {"{{제목}}": a.title, "{{지은이}}": a.author, "{{원서}}": a.source, "{{책 폴더}}": a.folder or "{{책 폴더}}"}, []
