@@ -2667,8 +2667,8 @@ def _(s):
 def _(s):
     t = open(os.path.join(s, "scripts", "settle.py"), encoding="utf-8").read()
     m = re.search(r'nxt = (f"\{day\}[^\n#]*)', t)
-    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2")]
-    return hurt(str(got), got == ["2027-01-03.20"] * 3)
+    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2", "2027-01-02.19.3")]
+    return hurt(str(got), got == ["2027-01-03.20"] * 4)
 
 
 # ───────── 19.2판에서 더한 것 ─────────
@@ -2693,6 +2693,40 @@ def _(s):
     r = lambda f: open(os.path.join(s, "assets", f), encoding="utf-8").read()
     t = r("run.md")
     return hurt(t[:200], 0 < t.find("estimate.py next") < t.find("estimate.py turn") and "시각을 다음 간격으로 옮기는 것" in r("schedule.md") and "estimate.py next" in open(os.path.join(s, "references", "setup.md"), encoding="utf-8").read())
+
+
+# ───────── 19.3판에서 더한 것 ─────────
+@case("누락: 글자 층이 있는 책에서 원문을 만들다 빠뜨린 문단, 문장, 낱말 하나를 쪽과 함께 알린다")
+def _(s):
+    try:
+        import pymupdf
+    except ImportError:
+        raise Skip("pymupdf가 없다")
+    b, d, P = Book(s, [("[p. 1]\n\n" + E[1], "[p. 1]\n\n" + K[1])]), pymupdf.open(), []
+    for n in range(4):
+        pg, y = d.new_page(width=431, height=638), 90
+        pg.insert_text((50, 50), "A RUNNING HEAD OF THIS BOOK", fontsize=8)
+        P.append([f"On page {'one two three four'.split()[n]} {w} does not grant this. {E[(n + i) % len(E)]} So {w} ends page {'one two three four'.split()[n]}." for i, w in enumerate(("Anselm", "Bernard", "Cyprian", "Damian", "Eusebius"))])
+        for t in P[-1]:
+            pg.insert_textbox((50, y, 380, y + 80), t, fontsize=10); y += 85
+    d.save(os.path.join(b.dir, "원서.pdf"))
+    def see(change):
+        Q = [list(x) for x in P]
+        change(Q)
+        b.write("원문/u01.txt", "# u01 | 1장\n[원문]\n" + "\n\n".join(f"[p. {i}]\n\n" + "\n\n".join(x) for i, x in enumerate(Q, 1)) + "\n")
+        return b.run("front.py cover 원서.pdf")
+    whole = see(lambda Q: None)
+    para_ = see(lambda Q: Q[2].pop(1))
+    sent = see(lambda Q: Q[0].__setitem__(3, Q[0][3].replace(" So Damian ends page one.", "")))
+    one = see(lambda Q: Q[1].__setitem__(2, Q[1][2].replace(" not ", " ", 1)))
+    return hurt(whole + para_ + sent + one, "모든 쪽이 원문/에 들어 있다" in whole and "  3쪽:" in para_ and "  1쪽:" in sent and "  2쪽:" in one and not any("RUNNING" in x for x in (para_, sent, one)))
+
+
+@case("원서 검토: 검토자는 PDF가 아니라 먼저 뽑아 둔 글을 읽는다")
+def _(s):
+    t = open(os.path.join(s, "references", "setup.md"), encoding="utf-8").read()
+    part = t[t.index("## 2. 원서 검토"):t.index("## 3. 원문 만들기")]
+    return hurt(part[:400], "확인/쪽글.txt" in part and "PDF를 열지 않고" in part and "3의 1을 먼저" in part)
 
 
 def main():

@@ -6,7 +6,7 @@
   python3 front.py check                                번역(작업/앞뒤.md)이 원문과 쪽, 덩이, 문단 수까지 맞는지 본다
   python3 front.py build 앞뒤.pdf [--pages 2-5]          앞뒤 쪽만 따로 짠다. 책 전체를 짤 때는 typeset.py가 불러 쓴다
   python3 front.py figs 원서.pdf                        그림과 출판사 표시만 다시 꺼낸다(회차마다 새 환경에서 열릴 때)
-  python3 front.py cover 원서.pdf [--skip 6-7]          원서에서 원문/ 어디에도 들지 않은 쪽을 알린다
+  python3 front.py cover 원서.pdf [--skip 6-7]          원서에서 원문/ 어디에도 들지 않은 쪽과, 들어간 쪽에서 빠진 줄을 알린다
 
 쪽 번호는 모두 PDF에서 센 차례다. 형식은 원문과 번역이 같다.
   [쪽 8 | 필자 소개]                             | 뒤는 차례에 올릴 이름이다. 올리지 않으면 적지 않는다
@@ -25,6 +25,7 @@
 필요한 것: pip install weasyprint==70.0 pymupdf --break-system-packages
 """
 import argparse
+import collections
 import html as H
 import os
 import re
@@ -281,13 +282,16 @@ def cmd_check(a):
 
 
 def cmd_cover(a):
-    """줄마다 글자만 남겨 원문/ 전체에서 찾는다. 찾은 줄이 절반이 안 되는 쪽을 알린다."""
+    """줄마다 글자만 남겨 원문/ 전체에서 찾는다. 찾은 줄이 절반이 안 되는 쪽을 알리고, 나머지 쪽에서는 찾지 못한 줄을 하나씩 알린다. 낱말 하나만 빠져도 그 줄은 찾지 못한다."""
     import pymupdf
-    only = lambda s: re.sub(r"[\W\d_]+", "", s.translate(LIG).lower())
+    only = lambda s: re.sub(r"[\W\d_]+", "", unicodedata.normalize("NFC", s).translate(LIG).lower())
     text = "".join(only(read(os.path.join("원문", f))) for f in sorted(os.listdir("원문")) if f.endswith(".txt"))
-    skip, out, pdf = span(a.skip), {}, pymupdf.open(a.pdf)
+    skip, out, pdf, lost, scans = span(a.skip), {}, pymupdf.open(a.pdf), [], 0
+    page = [[(only(l), l.strip()) for l in p.get_text().splitlines() if only(l)] for p in pdf]
+    often = collections.Counter(x for P in page for x in {x for x, _ in P})          # 세 쪽 넘게 되풀이되는 줄은 쪽 머리글이다
     for i, p in enumerate(pdf, 1):
-        L = [x for x in (only(l) for l in p.get_text().splitlines()) if len(x) > 11]
+        P = page[i - 1]
+        L = [x for x, _ in P if len(x) > 11]
         hit = sum(x in text for x in L)
         if i in skip:
             continue
@@ -295,6 +299,10 @@ def cmd_cover(a):
             out.setdefault("글이 없다(빈 쪽이거나 그림이다)", []).append(i)
         elif hit < 0.5 * len(L):
             out.setdefault("원문/에 없다", []).append(i)
+        elif any(abs(pymupdf.Rect(m["bbox"]) & p.rect) > 0.85 * abs(p.rect) for m in p.get_image_info()):
+            scans += 1                                # 스캔한 쪽은 글자 층을 믿을 수 없다. ocr.py가 본다
+        else:
+            lost += [(i, l) for n, (x, l) in enumerate(P) if len(x) > 11 and x not in text and often[x] < 3 and not (n in (0, len(P) - 1) and len(x) < 40)]
     for k, v in out.items():
         r = []
         for n in v:
@@ -305,7 +313,15 @@ def cmd_cover(a):
         print(f"{k}: " + ", ".join(f"{x}" if x == y else f"{x}-{y}" for x, y in r))
     if "원문/에 없다" in out:
         print("색인과 원서의 차례가 아니면 옮겨야 할 쪽이다. 글이 이어지는 쪽은 단위로, 자리가 중요한 쪽은 front.py pull로 넣는다.")
-    elif not out:
+    if lost:
+        print(f"원문/에서 찾지 못한 줄 {len(lost)}개. 그 쪽을 보고 빠졌으면 넣는다. 머리글, 그림 속의 글, 일부러 고친 줄이면 그대로 둔다.")
+        for i, l in lost[:60]:
+            print(f"  {i}쪽: {l[:90]}")
+        if len(lost) > 60:
+            print(f"  … 그 밖에 {len(lost) - 60}개. 고치고 다시 돌린다")
+    if scans:
+        print(f"스캔한 쪽 {scans}쪽은 줄마다 보지 않았다. ocr.py check로 본다.")
+    if not out and not lost and not scans:
         print("모든 쪽이 원문/에 들어 있다.")
 
 
