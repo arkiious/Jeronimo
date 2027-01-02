@@ -2667,8 +2667,8 @@ def _(s):
 def _(s):
     t = open(os.path.join(s, "scripts", "settle.py"), encoding="utf-8").read()
     m = re.search(r'nxt = (f"\{day\}[^\n#]*)', t)
-    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2", "2027-01-02.19.3")]
-    return hurt(str(got), got == ["2027-01-03.20"] * 4)
+    got = [eval(m.group(1), {"day": "2027-01-03", "now": x, "int": int}) for x in ("2027-01-02.19", "2027-01-02.19.1", "2027-01-02.19.2", "2027-01-02.19.3")] + [eval(m.group(1), {"day": "2027-01-04", "now": "2027-01-02.20", "int": int})]
+    return hurt(str(got), got == ["2027-01-03.20"] * 4 + ["2027-01-04.21"])
 
 
 # ───────── 19.2판에서 더한 것 ─────────
@@ -2727,6 +2727,93 @@ def _(s):
     t = open(os.path.join(s, "references", "setup.md"), encoding="utf-8").read()
     part = t[t.index("## 2. 원서 검토"):t.index("## 3. 원문 만들기")]
     return hurt(part[:400], "확인/쪽글.txt" in part and "PDF를 열지 않고" in part and "3의 1을 먼저" in part)
+
+
+# ───────── 20판에서 더한 것 ─────────
+GREEKS = ["ἐν ἀρχῇ ἦν ὁ λόγος καὶ ὁ λόγος ἦν πρὸς τὸν θεόν", "πάντα δι’ αὐτοῦ ἐγένετο καὶ χωρὶς αὐτοῦ ἐγένετο οὐδὲν", "καὶ τὸ φῶς ἐν τῇ σκοτίᾳ φαίνει καὶ ἡ σκοτία αὐτὸ οὐ κατέλαβεν"]
+
+
+def module(s, f):
+    sp = importlib.util.spec_from_file_location(f, os.path.join(s, "scripts", f + ".py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def has_scan(s, grc=True):
+    lib("weasyprint", "pymupdf", "numpy", "PIL")
+    have = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split() if shutil.which("tesseract") else []
+    if "eng" not in have or grc and "grc" not in have:
+        raise Skip("tesseract나 그리스어 자료(grc)가 없다")
+    return os.path.exists(os.path.join(s, "scripts", "scan.py"))
+
+
+@case("쪽글: 스캔본에서 그리스어까지 읽어 쪽글을 만들고, 틀린 낱말은 모두 볼 자리에 들어간다")
+def _(s):
+    if not has_scan(s):
+        return "그 도구가 없다"
+    b = Book(s, [("[p. 1]\n\nA.", None)])
+    P = [f"{E[i]} He quotes the words {g} in his letter. {E[i + 3]}" for i, g in enumerate(GREEKS)]
+    scanned(printed(b, "글.pdf", "<style>p{font:13pt 'DejaVu Serif'}</style>" + "".join(f'<p style="break-after:page">{x}</p>' for x in P)), os.path.join(b.dir, "원서.pdf"))
+    out = b.run("scan.py read 원서.pdf --lang en")
+    t = b.read("확인/쪽글.txt")
+    flat = lambda x: re.sub(r"[\W_]+", "", re.sub(r"[-‐]\n", "", unicodedata.normalize("NFC", x).replace("ϑ", "θ")).lower())
+    sure = [flat(w) for w in re.sub(r"⟦[^⟧]*⟧", " ", re.sub(r"\[PDF \d+쪽\]", " ", re.sub(r"[-‐]\n", "", t))).split()]
+    bad = [w for w in sure if w and w not in flat(" ".join(P))]
+    if "⟦" in t:
+        b.write("확인/답.tsv", "\n".join(f"{n}\t=" for n in re.findall(r"⟦(\d+):", t)))
+    end = b.run("scan.py fix")
+    return hurt(out + str(bad) + end + t, t.count("[PDF ") == 3 and len(re.findall(r"[\u0370-\u03ff\u1f00-\u1fff]{2,}", t)) >= 24 and not bad and "남은 자리 0곳" in end and not b.code)
+
+
+@case("쪽글: 어느 읽기도 읽지 못한 줄을 남은 먹으로 찾는다")
+def _(s):
+    if not has_scan(s, False):
+        return "그 도구가 없다"
+    import pymupdf
+    from PIL import Image
+    M, b = module(s, "scan"), Book(s, [("[p. 1]\n\nA.", None)])
+    p = scanned(printed(b, "글.pdf", f"<p>{' '.join(E)}</p>"), os.path.join(b.dir, "원서.pdf"))
+    im, _w = M.picture(os.path.join(b.dir, "원서.pdf"), 1)
+    L = M.boxes(M.tess(im, "eng", 4, M.DPI, "tsv"))
+    W = [w for l in L for w in l]
+    calm, gone = M.ink(im, W), [M.ink(im, [w for w in W if w not in l]) for l in L if len(l) > 4]
+    lone = [M.ink(im, [v for v in W if v is not w]) for w in W if len(w[0]) > 4][:20]
+    return hurt(str((calm, [len(g) for g in gone], [len(g) for g in lone])), len(L) > 5 and len(calm) <= 1 and all(gone) and all(lone))
+
+
+@case("쪽글: 그림을 보고 적은 답이 읽은 것보다 짧거나, 여러 번 똑같이 읽힌 것과 다르면 되돌린다")
+def _(s):
+    if not os.path.exists(os.path.join(s, "scripts", "scan.py")):
+        return "그 도구가 없다"
+    b = Book(s, [("[p. 1]\n\nA.", None)])
+    b.write("확인/쪽글.txt", "[PDF 7쪽]\nAlpha ⟦1:im Gegensatz⟧ beta ⟦2:συνάπτετθαι⟧ gamma ⟦3:χατὰ⟧ delta ⟦4:⟧ end ⟦5:IT,⟧ x ⟦6:abc⟧\n")
+    b.write("확인/의심.tsv", "번호\t쪽\t까닭\t읽은 것\t모두 같게\t그림\n" + "".join(f"{n}\t7\tx\t{r}\t{k}\t의심_01.png\n" for n, r, k in ((1, "im Gegensatz", ""), (2, "συνάπτετθαι", "예"), (3, "χατὰ", "예"), (4, "", ""), (5, "IT,", ""), (6, "abc", ""))))
+    b.write("확인/답.tsv", "1\tim\n2\tσυνάπτεσθαι\n3\tκατὰ\n4\t-\n5\tII,\n6\t?\n")
+    out = b.run("scan.py fix")
+    t, held = b.read("확인/쪽글.txt"), b.code
+    b.write("확인/답.tsv", "1\t=\n2\t!συνάπτεσθαι\n")
+    end = b.run("scan.py fix")
+    return hurt(out + t + end, held and "⟦1:" in t and "⟦2:" in t and "gamma κατὰ delta end II, x abc(?)" in t and not b.code and "im Gegensatz beta συνάπτεσθαι" in b.read("확인/쪽글.txt"))
+
+
+@case("누락: 스캔한 책도 원문을 쪽글과 줄마다 맞대어, 원문을 만들다 빠진 줄을 찾는다")
+def _(s):
+    lib("weasyprint", "pymupdf")
+    if not os.path.exists(os.path.join(s, "scripts", "scan.py")):
+        return "그 도구가 없다"
+    b = Book(s, [("[p. 1]\n\n" + " ".join(x for i, x in enumerate(E) if i != 2), None)])
+    scanned(printed(b, "글.pdf", f"<p>{' '.join(E)}</p>"), os.path.join(b.dir, "원서.pdf"))
+    b.write("확인/쪽글.txt", "[PDF 1쪽]\n" + "\n".join(E) + "\n")
+    out = b.run("front.py cover 원서.pdf")
+    return hurt(out, "찾지 못한 줄 1개" in out and E[2][:30] in out)
+
+
+@case("쪽글: 스캔한 책과 깨진 글자 층을 어떻게 읽을지 지시문이 말하고, 그리스어 자료가 없으면 말없이 지나가지 않는다")
+def _(s):
+    r = lambda f: open(os.path.join(s, f), encoding="utf-8").read()
+    t = r("references/setup.md")
+    return hurt(t[2000:2200], "scan.py read" in t and "scan.py fix" in t and "tesseract-ocr-grc" in t and "그대로 적는다" in t and os.path.exists(os.path.join(s, "scripts", "scan.py")) and "--no-greek" in r("scripts/scan.py") and "grc" in r("scripts/estimate.py").split("def count_one")[1])
 
 
 def main():
